@@ -82,6 +82,16 @@ GROK_CHARACTER_VOICES = [
 
 NAME_MAX = 40
 
+# The look of a character brought in without a picture (create_character's
+# skip_picture): a bundled robot with the four frames a drawn look has. The
+# character's avatar points at these files where they are, as a pack may at
+# any bundled file - nothing is copied, and the user can give the character
+# a picture of its own in the avatar editor later.
+STAND_IN_LOOK = {
+    "vrm": "/assets/png_looks/stand_in.png",
+    "frames": {key: f"/assets/png_looks/stand_in_{key}.png" for key in avatar_packs.PNG_FRAME_KEYS},
+}
+
 # create_character's prompt fields: {field: (description, required)}, in
 # the order of the new-companion template's sections (seeds.STARTER_PROMPT)
 # they fill — see character_prompt.
@@ -241,6 +251,12 @@ def build_create_character_tool(con, agent, config):
         "name": text("The character's name."),
         **{key: text(description) for key, (description, _required) in CHARACTER_FIELDS.items()},
         "appearance": text("What they look like and wear, for their picture."),
+        "skip_picture": {"type": "boolean",
+                         "description": "Optional. true brings them in without drawing their "
+                                        "picture: they arrive in a few seconds and appear as a "
+                                        "stand-in robot, which the user can swap for a picture "
+                                        "later. For when the user wants the scene to move "
+                                        "quickly."},
     }
     if voices:
         properties["voice"] = {"type": "string", "enum": [v["voice"] for v in voices],
@@ -257,6 +273,8 @@ def build_create_character_tool(con, agent, config):
             "drawn, and they join with their own voice and their own mind, "
             "speaking for themselves. It takes about a minute, so keep the "
             "scene going meanwhile; they greet the call when they arrive. "
+            "With skip_picture they are here in a few seconds instead, "
+            "shown as a stand-in robot. "
             "Use it for side characters the scene needs - a shop assistant, "
             "a rival, a guide - when the user is up for it. Never speak on "
             "their behalf once they are here. They are saved as a new "
@@ -413,21 +431,25 @@ def _create_character(con, session, agent, config, arguments):
     while con.execute("SELECT 1 FROM agents WHERE unicode_fold(name) = unicode_fold(?)", (unique,)).fetchone():
         unique, n = f"{name} {n}", n + 1
 
+    skip_picture = arguments.get("skip_picture") is True
     pack_key = avatar_packs.create_pack(unique)
     try:
-        images = png_looks.generate(config, character=appearance)
-        # The drawing takes a minute: a call hung up meanwhile has nobody to
-        # join, so nothing is saved.
-        live = con.execute("SELECT state FROM sessions WHERE id = ?", (session['id'],)).fetchone()
-        if not live or live['state'] != 'active':
-            avatar_packs.delete_pack(con, pack_key)
-            return {"error": "The call ended before they were ready, so they weren't saved."}
-        fields = png_looks.save_to_pack(pack_key, unique, images)
+        if skip_picture:
+            look = STAND_IN_LOOK
+        else:
+            images = png_looks.generate(config, character=appearance)
+            # The drawing takes a minute: a call hung up meanwhile has nobody
+            # to join, so nothing is saved.
+            live = con.execute("SELECT state FROM sessions WHERE id = ?", (session['id'],)).fetchone()
+            if not live or live['state'] != 'active':
+                avatar_packs.delete_pack(con, pack_key)
+                return {"error": "The call ended before they were ready, so they weren't saved."}
+            look = png_looks.save_to_pack(pack_key, unique, images)
         avatar_id = avatar_packs.write_manifest(con, pack_key, {
             "name": unique,
             "physical_description": appearance,
             "outfits": [], "gestures": [], "backgrounds": [],
-            **fields,
+            **look,
         })
     except Exception:
         avatar_packs.delete_pack(con, pack_key)
@@ -469,7 +491,9 @@ def _create_character(con, session, agent, config, arguments):
         "name": unique,
         "status": "joining",
         "note": (f"{unique} is joining the call now and will greet everyone in a few "
-                 "seconds. Carry on the scene; don't speak for them."),
+                 "seconds. Carry on the scene; don't speak for them."
+                 + (" No picture was drawn: they appear as a stand-in robot."
+                    if skip_picture else "")),
     }
 
 
