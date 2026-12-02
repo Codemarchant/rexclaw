@@ -18,6 +18,10 @@ export const MASCOT_SETTINGS_MODE = /^#mascot-settings/.test(window.location.has
 // Mascot share window (/#mascot-share): the Screen / Camera panel for the
 // popped-out avatar, driving the overlay page over its settings channel.
 export const MASCOT_SHARE_MODE = /^#mascot-share/.test(window.location.hash);
+// Voice view controls window (/#view-controls, opened from Settings →
+// General): the mascot settings page again, driving the app window's Voice
+// view over that view's own channel.
+export const VIEW_CONTROLS_MODE = /^#view-controls/.test(window.location.hash);
 
 // Transcript-mirror mode: a standalone window (Electron tray or a second
 // browser tab on /#transcript) that mirrors the live call's transcript via

@@ -40,7 +40,8 @@ def live_memory_delivered(session_id: int, payload: dict = Body(default={}), con
 def coach_review(session_id: int, payload: dict = Body(default={}), con=Depends(db_con)):
     """The conversation coach reads the call as saved: {'note': text | None}."""
     return coach.review(con, resolve_session(con, session_id),
-                        replies=payload.get('replies'), tools=payload.get('tools'))
+                        replies=payload.get('replies'), tools=payload.get('tools'),
+                        calls=payload.get('calls'))
 
 
 @router.post('/coach/counts')

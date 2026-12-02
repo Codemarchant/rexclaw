@@ -31,6 +31,8 @@ import { useFileDrop } from "../lib/use_file_drop";
 import { screenCapture } from "../lib/screen_capture";
 import { cameraAwareness } from "../lib/camera_awareness";
 import ShareButton from "./ShareButton.jsx";
+import { localShareActions, localShareState } from "./SharePanel.jsx";
+import { VIEW_CONTROLS_CHANNEL, avatarControlsState, runAvatarControl } from "../services/controls_link";
 import { refreshStoredOutfit, storeOutfitPref, storedOutfit } from "../lib/outfit_pref";
 import { AMBIENCE_OPTIONS, ART_STYLE_OPTIONS, EFFECTS_PRESET_OPTIONS, LIGHTING_PRESET_OPTIONS, useRenderPrefs } from "../lib/render_prefs";
 import {
@@ -128,6 +130,18 @@ export default function VoiceView({ active = true }) {
     const stg = useReactive(stage.state);
     const ui = useReactive(uiState);
     const wk = useReactive(wakeState);
+    // Mirrored to the controls window (the sync block further down).
+    const bgm = useReactive(backgroundMusic.state);
+    const scap = useReactive(screenCapture.state);
+    const awareState = useReactive(cameraAwareness.state);
+    // Share actions sent from the controls window, run against the streams
+    // that live here (the header's share button has its own, with toasts).
+    // The last failure is published so the panel over there can show it.
+    const [shareError, setShareError] = useState(null);
+    const shareActions = useMemo(() => localShareActions({
+        onError: (msg) => { console.error("[voice] share failed", msg); setShareError(msg); },
+        onBusy: (flag) => { if (flag) setShareError(null); },
+    }), []);
 
     /** Hotkey: stop whatever is shared, else start the preferred source
      *  (Screen / Camera switch in the share popover). Arming must happen
@@ -868,28 +882,32 @@ export default function VoiceView({ active = true }) {
     const toys = useReactive(toyBox.state);
     const toyStageRef = useRef(null);
     const avatarAreaRef = useRef(null);
+    /** Make the stage if there is none yet; false while the renderer isn't
+     *  up. Also for a toy tossed from the controls window, tray unopened. */
+    const ensureToyStage = useCallback(() => {
+        if (toyStageRef.current) return true;
+        if (!avatarRenderer.scene || !avatarRenderer.libs || !avatarAreaRef.current) return false;
+        // (The renderer's flag, not `fullBody`: this may run well after
+        // the render that scheduled it.)
+        if (!avatarRenderer._fullBody) {
+            setFullBody(true);
+            avatarRenderer.setFullBodyMode?.(true);
+        }
+        const toyStage = new SceneStage({ renderer: avatarRenderer, host: avatarAreaRef.current });
+        toyStageRef.current = toyStage;
+        toyBox.setStage(toyStage);
+        return true;
+    }, [toyBox]);
     useEffect(() => {
         if (!toys.open || toyStageRef.current) return;
         // Opened before the renderer is up: tried again until it is.
         let retry = null;
         const make = () => {
-            if (!avatarRenderer.scene || !avatarRenderer.libs || !avatarAreaRef.current) {
-                retry = setTimeout(make, 250);
-                return;
-            }
-            // (The renderer's flag, not `fullBody`: this may run well after
-            // the render that scheduled it.)
-            if (!avatarRenderer._fullBody) {
-                setFullBody(true);
-                avatarRenderer.setFullBodyMode?.(true);
-            }
-            const toyStage = new SceneStage({ renderer: avatarRenderer, host: avatarAreaRef.current });
-            toyStageRef.current = toyStage;
-            toyBox.setStage(toyStage);
+            if (!ensureToyStage()) retry = setTimeout(make, 250);
         };
         make();
         return () => clearTimeout(retry);
-    }, [toys.open, toyBox]);
+    }, [toys.open, ensureToyStage]);
     useEffect(() => () => {
         toyStageRef.current?.dispose();
         toyStageRef.current = null;
@@ -1300,8 +1318,7 @@ export default function VoiceView({ active = true }) {
     const backgroundPickerEntries = pickerEntries(currentAgent, sv);
     const currentBackgroundKey = pickerCurrentKey(currentAgent, sv, backgroundPickerEntries);
 
-    const onBackgroundChange = (ev) => {
-        const key = ev?.target?.value;
+    const applyBackground = (key) => {
         if (!key) return;
         const entry = backgroundPickerEntries.find((e) => e.key === key);
         if (!entry) return;
@@ -1309,6 +1326,7 @@ export default function VoiceView({ active = true }) {
         voice.state.activeBackground = entry.bg;
         voice.state.backgroundPickedByUser = true;
     };
+    const onBackgroundChange = (ev) => applyBackground(ev?.target?.value);
 
     // Voice-mode attachments: picked files upload eagerly and queue as
     // chips on the message box; SEND delivers one hidden context note for
@@ -1388,8 +1406,8 @@ export default function VoiceView({ active = true }) {
     const removePendingDoc = (fileId) => {
         setPendingDocs((prev) => prev.filter((p) => p.xai_file_id !== fileId));
     };
-    const onOutfitChange = (ev) => {
-        const id = Number(ev.target.value);
+    const applyOutfit = (rawId) => {
+        const id = Number(rawId);
         const avatar = currentAgent?.avatar;
         const outfit = (avatar?.outfits || []).find((o) => Number(o.id) === id);
         if (!outfit) return;
@@ -1403,6 +1421,183 @@ export default function VoiceView({ active = true }) {
             console.error("[voice] outfit load failed", e);
         });
     };
+    const onOutfitChange = (ev) => applyOutfit(ev.target.value);
+
+    // ---- controls window sync -----------------------------------------------
+    // The controls window (/#view-controls, opened from Settings → General)
+    // drives this view from another window — a second monitor, say, while
+    // the scene itself is streamed with nothing over it. Same arrangement
+    // as the mascot and its settings window (services/controls_link.js),
+    // with this view as the owner: state is published on every change and
+    // in answer to the window's periodic "request" pings, which double as
+    // its liveness probe; edits come back as commands and go through the
+    // same functions as the buttons here. Ref indirection: subscribed once,
+    // must see current state.
+    const controlsChannel = useRef(null);
+    const controlsSync = useRef({});
+    // Popped out as the desktop mascot, this window is hidden and the call
+    // lives over there, with a settings window of its own: nothing is
+    // published or obeyed, so the controls window shows this view as away.
+    const controlsAway = useRef(false);
+    // One Voice view answers the controls window: with the app open in two
+    // tabs, each would run every command (a Start would start two calls)
+    // and publish its state over the other's. The first one open holds the
+    // lock and the next takes over when it closes. Without Web Locks (the
+    // page over plain http on another device) every view answers.
+    const controlsOwner = useRef(!navigator.locks);
+    const callBusy = isLive || isConnecting;
+    controlsSync.current = {
+        publish: () => {
+            if (controlsAway.current || !controlsOwner.current) return;
+            controlsChannel.current?.postMessage({
+                type: "state",
+                // The call, outfits, backgrounds, gestures, toys, songs and
+                // music: what the mascot publishes to its settings window too.
+                ...avatarControlsState({ agents, selectedAgentId, currentAgent, toyBox }),
+                hasResumable: !!lastResumableSession,
+                // Share panel snapshot (components/SharePanel.jsx shape).
+                share: localShareState(scap, awareState, shareError),
+                // Group call: who the call is with, and who joined it.
+                callAgentId: Number(sv.agentId) || null,
+                peers: callPeers.map((p) => ({
+                    connId: p.connId, agentId: Number(p.agentId), agentName: p.agentName || "",
+                })),
+                // The built-in gestures this avatar is limited to (null = all).
+                baseGestures: allowedBase ? [...allowedBase] : null,
+                // What's showing over the scene.
+                fullBody,
+                immersive: !!ui.immersive,
+                showControls,
+                showTranscript,
+                floatCompose,
+                showStatusRow,
+                // Walk mode (3D scene backgrounds only).
+                canWalk: canMoveMode,
+                walkMode: moveMode,
+                moveKind,
+                faceViewer,
+                // "Set as default" needs a curated scene (see setAsDefaultPlacement).
+                canSetDefaultPlacement: !!sv.activeBackground?.id,
+            });
+        },
+        command: (msg) => {
+            switch (msg.type) {
+                case "request": controlsSync.current.publish(); return;
+                case "agent": {
+                    const id = Number(msg.id);
+                    if (!callBusy && agents.some((a) => Number(a.id) === id)) {
+                        setSelectedAgentId(id);
+                        voice.preferredAgentId = id;
+                    }
+                    return;
+                }
+                // No affection offer on a start from over there: its dialog
+                // would open here, over the scene, where nobody is looking.
+                case "call":
+                    if (msg.action === "end") { if (callBusy) endSession(); }
+                    else if (callBusy) return;
+                    else if (msg.action === "resume" && lastResumableSession) {
+                        resumeSession(lastResumableSession, { offer: false });
+                    }
+                    else startSession({ offer: false });
+                    return;
+                case "peer":
+                    if (!isLive) return;
+                    if (msg.action === "add") {
+                        const agent = findAgent(msg.id);
+                        if (agent) voice.addAgentToCall(Number(agent.id), agent.name || "");
+                    }
+                    else if (msg.action === "remove") removeCallPeer(msg.connId);
+                    return;
+                case "outfit": applyOutfit(msg.id); return;
+                case "background": applyBackground(msg.key); return;
+                // (Here rather than the shared path: this view's own panel
+                // highlights the emotion too.)
+                case "emotion": triggerEmotion(msg.id); return;
+                // The Toys tab: a pick is tossed over, as a click on a tray tile.
+                case "toy": if (ensureToyStage()) toyBox.toss(String(msg.id || "")); return;
+                case "moveKind":
+                    if (moveMode && ["walk", "camera", "auto", "avatar"].includes(msg.kind)) setMoveKindOn(msg.kind);
+                    return;
+                case "placement":
+                    if (msg.action === "reset") resetToDefaultPlacement();
+                    else if (msg.action === "setDefault") setAsDefaultPlacement();
+                    return;
+                case "set": {
+                    const want = !!msg.value;
+                    if (msg.key === "fullBody" && want !== fullBody) toggleFullBody();
+                    else if (msg.key === "immersive" && want !== uiState.immersive) {
+                        // Only the Voice tab has a scene to go full-screen
+                        // with (as the hotkey does).
+                        if (want) uiState.requestedTab = "voice";
+                        toggleImmersive();
+                    }
+                    else if (msg.key === "showControls") setShowControls(want);
+                    else if (msg.key === "showTranscript") {
+                        setShowTranscript(want);
+                        if (want) setFloatCompose(false);
+                    }
+                    else if (msg.key === "floatCompose") setFloatCompose(want);
+                    else if (msg.key === "showStatusRow") setShowStatusRow(want);
+                    else if (msg.key === "walkMode") { if (canMoveMode || !want) setMoveModeOn(want); }
+                    else if (msg.key === "faceViewer") setFaceViewer(want);
+                    return;
+                }
+                // Mute, sharing, gestures, motion, songs, music and the toy
+                // box switches: the same on either surface.
+                default:
+                    runAvatarControl(msg, {
+                        currentAgent, selectedAgentId, toyBox, shareActions, toggleScreenShare,
+                        publish: () => controlsSync.current.publish(),
+                    });
+            }
+        },
+    };
+    useEffect(() => {
+        const ch = new BroadcastChannel(VIEW_CONTROLS_CHANNEL);
+        controlsChannel.current = ch;
+        ch.onmessage = async (ev) => {
+            if (!ev.data || !controlsOwner.current) return;
+            // Asked of the shell per message: the mascot can be up without
+            // this page having popped it out ("Open in mascot mode").
+            let away = false;
+            try {
+                away = !!(await window.rexclawDesktop?.mascotOpen?.());
+            } catch (e) { /* a shell without the answer: this view is all there is */ }
+            controlsAway.current = away;
+            if (!away) controlsSync.current.command(ev.data);
+        };
+        // Held until this view unmounts (controlsOwner above).
+        const abort = new AbortController();
+        let release = null;
+        navigator.locks?.request("rexclaw-view-controls-owner", { signal: abort.signal }, () => {
+            controlsOwner.current = true;
+            controlsSync.current.publish();
+            return new Promise((resolve) => { release = resolve; });
+        }).catch(() => { /* aborted while waiting: unmounted */ });
+        return () => {
+            controlsChannel.current = null;
+            ch.close();
+            if (navigator.locks) {
+                abort.abort();
+                release?.();
+                controlsOwner.current = false;
+            }
+        };
+    }, []);
+    // Push every change. The share/awareness proxies and the peer list keep
+    // their identity across mutations, so compare a snapshot of them rather
+    // than the objects.
+    const shareKey = JSON.stringify(localShareState(scap, awareState, shareError));
+    const peersKey = callPeers.map((p) => p.connId).join(",");
+    useEffect(() => { controlsSync.current.publish(); },
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [agents, selectedAgentId, sv.status, sv.muted, sv.agentId, peersKey, lastResumableSession?.id,
+         sv.selectedOutfitId, sv.activeBackground, shareKey,
+         fullBody, ui.immersive, showControls, showTranscript, floatCompose, showStatusRow,
+         canMoveMode, moveMode, moveKind, faceViewer, toys.count, toys.idle, toys.sounds,
+         stg.status, stg.song?.id, stg.mode, stg.error,
+         bgm.status, bgm.track?.url, bgm.playlist?.name, bgm.by, bgm.volume, bgm.error]);
 
     const tokenBudgetLabel = sv.tokenLimit > 0
         ? `${(sv.tokenUsage || 0).toLocaleString()} / ${sv.tokenLimit.toLocaleString()}`

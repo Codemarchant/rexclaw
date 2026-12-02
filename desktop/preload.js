@@ -122,6 +122,12 @@ contextBridge.exposeInMainWorld("rexclawDesktop", {
     // mascot mode, opened from the island's share button or the settings
     // window.
     openMascotShare: () => ipcRenderer.invoke("mascot-share-open"),
+    // Voice view controls window (/#view-controls): the app window's Voice
+    // view driven from a window of its own, opened from Settings → General.
+    // mascotOpen tells that view whether the avatar is popped out instead,
+    // when it leaves the answering to the mascot.
+    openViewControls: () => ipcRenderer.invoke("view-controls-open"),
+    mascotOpen: () => ipcRenderer.invoke("mascot-is-open"),
     // Stream captions window (/#captions, comes with the mascot): {shown,
     // locked} get + setters + change pushes; captionsResize is the window's
     // own corner grip ({width, height}).

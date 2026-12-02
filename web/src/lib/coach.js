@@ -8,7 +8,8 @@
 //   - one review per companion at a time; replies that finish meanwhile are
 //     counted and covered by the next one.
 //   - each review names the tools the companion called since the last, so
-//     rules can wait on "replies since the last gesture".
+//     rules can wait on "replies since the last gesture", and carries the
+//     calls themselves, so a question can ask what one was called with.
 //   - if the user spoke while the coach was thinking, the server is asked
 //     whether the note still fits before it goes in.
 //   - every leg of a group call runs its own companion's coach, on that
@@ -34,10 +35,13 @@ export class Coach {
 
     /** `conn`'s companion called a tool: the server counts replies since
      *  each one (server/coach.py), and most avatar tools are never saved as
-     *  rows, so the names ride along with the next review. */
-    noteTool(conn, name) {
+     *  rows, so the names ride along with the next review. So does each
+     *  call with its arguments (JSON text, as the model sent it), for
+     *  questions about what exactly was used (`tool_calls`). */
+    noteTool(conn, name, argumentsJson = "") {
         if (!conn.coachOn) return;
         (conn._coachTools ??= new Set()).add(name);
+        (conn._coachCalls ??= []).push({ name, arguments: argumentsJson || "" });
     }
 
     /** `conn`'s companion finished a reply. */
@@ -47,9 +51,12 @@ export class Coach {
         if (conn._coachBusy) return;
         conn._coachBusy = true;
         // Everything since the last review this leg sent.
-        const since = { replies: conn._coachReplies, tools: [...(conn._coachTools || [])] };
+        const since = {
+            replies: conn._coachReplies, tools: [...(conn._coachTools || [])], calls: conn._coachCalls || [],
+        };
         conn._coachReplies = 0;
         conn._coachTools = new Set();
+        conn._coachCalls = [];
         const sessionId = conn.state.sessionId;
         const userSeq = this._userSeq;
         const name = conn.agentName || "companion";

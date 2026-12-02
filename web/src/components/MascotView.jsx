@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { rpc } from "../lib/rpc";
 import { _t } from "../lib/i18n";
 import { useReactive } from "../lib/reactive";
-import { voice, avatarRenderer, services } from "../services";
+import { voice, avatarRenderer } from "../services";
+import { avatarControlsState, runAvatarControl } from "../services/controls_link";
 import { screenCapture } from "../lib/screen_capture";
 import { cameraAwareness } from "../lib/camera_awareness";
 import ShareButton from "./ShareButton.jsx";
@@ -11,10 +12,8 @@ import { storeOutfitPref, storedOutfit } from "../lib/outfit_pref";
 import { registerHotkeyHandlers } from "../lib/hotkeys";
 import { wakeState } from "../lib/wake_word";
 import { MASCOT_SETTINGS_CHANNEL, MASCOT_SIZES as SIZES } from "../lib/mascot_link";
-import { EMOTION_GESTURE_MAP, GESTURES } from "../models/avatar_catalog";
-import { backgroundPickerEntries, currentBackgroundKey, resolveDefaultBackground } from "../lib/background_picker";
+import { backgroundPickerEntries, resolveDefaultBackground } from "../lib/background_picker";
 import { stage } from "../models/stage";
-import { neuralMotion } from "../services/neural_motion/neural_motion_service";
 import { backgroundMusic } from "../models/background_music";
 import { RoamDirector, ROAM_SIZES, ROAM_NAP_MINUTES } from "../models/roam_director";
 import AvatarCanvas from "./AvatarCanvas.jsx";
@@ -910,15 +909,12 @@ export default function MascotView() {
     const settingsSync = useRef({});
     settingsSync.current = {
         publish: () => {
-            const avatar = currentAgent?.avatar;
-            const bgEntries = backgroundPickerEntries(currentAgent, voice.state);
             settingsChannel.current?.postMessage({
                 type: "state",
-                // Call state — the window's Companion & call section.
-                agents: agents.map((a) => ({ id: Number(a.id), name: a.name })),
-                selectedAgentId: selectedAgentId == null ? null : Number(selectedAgentId),
-                status: sv.status,
-                muted: !!sv.muted,
+                // The call, outfits, backgrounds, gestures, toys, songs and
+                // music: what the Voice view publishes to its own controls
+                // window too.
+                ...avatarControlsState({ agents, selectedAgentId, currentAgent, toyBox }),
                 hasResumable: !!currentAgent?.last_resumable_session,
                 // Share panel snapshot (components/SharePanel.jsx shape).
                 share: localShareState(scap, awareState, shareError),
@@ -948,48 +944,8 @@ export default function MascotView() {
                     width: window.screen?.availWidth || window.innerWidth,
                     height: window.screen?.availHeight || window.innerHeight,
                 },
-                // The avatar payload's outfit list already leads with the
-                // main outfit (id 0) under its own name.
-                outfits: avatar?.vrm_url
-                    ? (avatar.outfits || []).map((o) => ({ id: Number(o.id), name: o.name }))
-                    : [],
-                outfitId: Number(voice.state.selectedOutfitId || 0),
-                // Backdrop switch + the background list it selects from
-                // (labels only — this side resolves the pick).
+                // Backdrop switch for the background list.
                 backdrop,
-                backgrounds: bgEntries.map(({ key, label }) => ({ key, label })),
-                backgroundKey: currentBackgroundKey(currentAgent, voice.state, bgEntries),
-                // Motion library switches — global config, held live by the
-                // director on this side.
-                motion: services.motion_director?.motionSettings?.() || null,
-                motionAvailable: !!services.motion_director?.enabled,
-                // Catalog for the Emotions & gestures tab (built-ins are a
-                // static import on both sides; only the per-avatar customs
-                // need to travel). Full records stay here — the window sends
-                // back an id and this side resolves it.
-                customGestures: (avatar?.custom_gestures || [])
-                    .filter((g) => g.vrma_url)
-                    .map((g) => ({ id: g.id, name: g.name, type: g.type, loop: !!g.loop })),
-                // The toy box, for the Toys tab (the catalog is a static
-                // import on both sides).
-                toys: { count: toyBox.state.count, idle: toyBox.state.idle, sounds: toyBox.state.sounds },
-                // Karaoke stage, for the Songs tab.
-                stage: {
-                    status: stage.state.status,
-                    songId: stage.state.song?.id ?? null,
-                    title: stage.state.song?.title || "",
-                    mode: stage.state.mode,
-                    error: stage.state.error || null,
-                },
-                // Background music, for the Songs tab (it plays here, with the call).
-                music: {
-                    status: backgroundMusic.state.status,
-                    track: backgroundMusic.state.track ? { ...backgroundMusic.state.track } : null,
-                    playlist: backgroundMusic.state.playlist ? { ...backgroundMusic.state.playlist } : null,
-                    by: backgroundMusic.state.by,
-                    volume: backgroundMusic.state.volume,
-                    error: backgroundMusic.state.error || null,
-                },
             });
         },
         command: (msg) => {
@@ -1008,21 +964,6 @@ export default function MascotView() {
                     else if (msg.action === "start") { if (!busy) voice.start(selectedAgentId); }
                     else if (msg.action === "resume") { if (!busy) startOrResume(); }
                     return;
-                case "mute": if (isLive) voice.setMuted(!!msg.value); return;
-                // Share panel actions from the settings window, run against
-                // the streams that live here. Legacy {type:"share"} with no
-                // action = the old toggle.
-                case "share": {
-                    const a = msg.action;
-                    if (!a) toggleScreenShare();
-                    else if (a === "preferred") shareActions.setPreferred(msg.source);
-                    else if (a === "start") shareActions.start(msg.source);
-                    else if (a === "stop") shareActions.stop(msg.source);
-                    else if (a === "pick") shareActions.pickCamera(msg.deviceId);
-                    else if (a === "flip") shareActions.flip();
-                    else if (a === "awareness") shareActions.setAwareness(!!msg.value);
-                    return;
-                }
                 case "popback": popBackIn(); return;
                 case "outfit": applyOutfit(msg.id); return;
                 case "background": applyBackground(msg.key); return;
@@ -1035,53 +976,6 @@ export default function MascotView() {
                     applyCustomSize(msg);
                     return;
                 }
-                case "emotion": {
-                    avatarRenderer.setEmotion?.(msg.id, { explicit: false });
-                    const url = EMOTION_GESTURE_MAP[msg.id];
-                    if (url) avatarRenderer.playGesture?.(url);
-                    return;
-                }
-                case "gesture": {
-                    const g = GESTURES.find((x) => x.id === msg.id);
-                    if (g) avatarRenderer.playGesture?.(g.url, { loop: !!g.loop });
-                    return;
-                }
-                case "customGesture": {
-                    const g = (currentAgent?.avatar?.custom_gestures || [])
-                        .find((x) => x.id === msg.id && x.vrma_url);
-                    if (!g) return;
-                    // Routing mirrors VoiceView's triggerCustomGesture.
-                    if (g.type === "combo" && g.partner_vrm_url && g.partner_vrma_url) {
-                        avatarRenderer.playComboGesture?.(g);
-                    } else {
-                        avatarRenderer.playGesture?.(g.vrma_url, { loop: !!g.loop });
-                    }
-                    return;
-                }
-                // Any .vrma from the shared asset library, picked in the
-                // settings window: played once, by url.
-                case "libraryGesture": {
-                    const url = msg.url;
-                    if (typeof url !== "string" || !url.startsWith("/") || !url.toLowerCase().endsWith(".vrma")) return;
-                    avatarRenderer.playGesture?.(url);
-                    return;
-                }
-                // Motion library switches (Settings → Background Avatar Motion, mirrored
-                // here so they can be flipped mid-call). Global config, so
-                // this persists as well as applying live.
-                case "motion": {
-                    const patch = msg.settings || {};
-                    services.motion_director?.applySettings?.(patch);
-                    settingsSync.current.publish();
-                    rpc("/api/motion/settings", patch).catch(() => {});
-                    return;
-                }
-                // Body motion tab: the settings window saved neural motion
-                // config; the avatar it drives is here, so it applies here.
-                case "neuralMotion": {
-                    neuralMotion.configure(msg.call || null);
-                    return;
-                }
                 case "ghostFade": {
                     const v = Number(msg.value);
                     if (!Number.isFinite(v)) return;
@@ -1090,42 +984,8 @@ export default function MascotView() {
                     saveMascotPref({ ghostFade: fade });
                     return;
                 }
-                // Karaoke stage from the Songs tab: the song plays and the
-                // avatar performs here, like the voice view's Stage panel.
-                case "stage": {
-                    const a = msg.action;
-                    const performing = stage.state.status === "playing" || stage.state.status === "paused";
-                    if (a === "play" && !performing) {
-                        stage.attach(avatarRenderer);
-                        Object.assign(stage.state.options, msg.options || {});
-                        (async () => {
-                            if (!(await stage.load(Number(msg.songId), { agentId: selectedAgentId }))) return;
-                            stage.state.mode = ["companion", "duet", "solo"].includes(msg.mode) ? msg.mode : "companion";
-                            await stage.play({ agentName: currentAgent?.name || "", call: voice });
-                        })().catch((e) => { stage.state.error = e.message || String(e); });
-                    } else if (a === "pause") stage.pause();
-                    else if (a === "resume") stage.resume();
-                    else if (a === "stop") stage.stop({ byUser: true });
-                    else if (a === "options") Object.assign(stage.state.options, msg.options || {});
-                    return;
-                }
-                // Background music from the Songs tab (the window resolves
-                // the track; it plays here).
-                case "music": {
-                    if (msg.action === "play" && msg.track) backgroundMusic.play(msg.track).catch(() => {});
-                    else if (msg.action === "playlist" && msg.playlist) backgroundMusic.playPlaylist(msg.playlist).catch(() => {});
-                    else if (msg.action === "stop") backgroundMusic.stop();
-                    else if (msg.action === "volume") backgroundMusic.setVolume(msg.volume);
-                    return;
-                }
                 // The Toys tab: a pick is tossed over, as a click on a tray tile.
                 case "toy": if (ensureToyStage()) toyBox.toss(String(msg.id || "")); return;
-                case "toys":
-                    if (msg.action === "clear") toyBox.clear();
-                    else if (msg.action === "idle") toyBox.setIdlePlay(!!msg.value);
-                    else if (msg.action === "sounds") toyBox.setSounds(!!msg.value);
-                    settingsSync.current.publish();
-                    return;
                 case "roamForce": roamRef.current?.force?.(String(msg.id || "")); return;
                 case "roamSize": {
                     const v = Number(msg.value);
@@ -1155,7 +1015,13 @@ export default function MascotView() {
                     else if (msg.key === "backdrop" && want !== backdrop) toggleBackdrop();
                     return;
                 }
+                // Mute, sharing, emotions and gestures, motion, songs, music
+                // and the toy box switches: the same on either surface.
                 default:
+                    runAvatarControl(msg, {
+                        currentAgent, selectedAgentId, toyBox, shareActions, toggleScreenShare,
+                        publish: () => settingsSync.current.publish(),
+                    });
             }
         },
     };

@@ -22,6 +22,12 @@ own) are yes/no questions asked about each reply only to keep count: "did
 the companion just make a joke?" gives a rule a "replies since the last
 joke" to wait on.
 
+A question reads the last lines of the call (`conversation`), the latest
+reply (`last_reply`), who the companion is (`character`) and the tools
+they called in the replies under review, arguments included
+(`tool_calls`): "did they play the applause sound?" is a question about
+what a tool was called with.
+
 After every reply the companion finishes, the browser asks for a review
 (web/src/lib/coach.js), naming the tools called since the last one. The
 counters move, one decision-model request reads every question that is
@@ -69,6 +75,9 @@ NOTHING = 'NONE'
 # director's window (session_service.director_decide).
 WINDOW_LINES = 12
 _LINE_MAX = 500
+# The tool calls of the replies under review that it reads beside them
+# (`tool_calls`): how many, each with its arguments up to _LINE_MAX.
+_MAX_CALLS = 20
 
 JUDGES = ('decision', 'coach')
 # Counter keys (the coach_counters table): the coach's last thought, and the
@@ -392,6 +401,34 @@ def _last_reply(rows, own_name):
     return ''
 
 
+def _tool_calls(calls):
+    """The tools the companion called in the replies under review, as the
+    decision model reads them: [{'tool': name, 'arguments': {...}}], in the
+    order called. From the browser's own record and not the saved rows:
+    avatar tools (gestures, emotions) are never saved, and it knows which
+    calls no review has covered yet. Arguments are the model's own JSON,
+    parsed; text that does not parse, or runs long, goes in as text. Past
+    _MAX_CALLS the newest are kept: the latest reply's are the ones asked
+    about."""
+    out = []
+    for call in (calls if isinstance(calls, (list, tuple)) else ())[-_MAX_CALLS:]:
+        if not isinstance(call, dict) or not call.get('name'):
+            continue
+        args = call.get('arguments')
+        if args is None:
+            args = {}
+        if isinstance(args, str):
+            try:
+                args = json.loads(args) if args.strip() else {}
+            except ValueError:
+                pass
+        text = args if isinstance(args, str) else json.dumps(args, ensure_ascii=False)
+        if len(text) > _LINE_MAX:
+            args = text[:_LINE_MAX]
+        out.append({'tool': str(call['name'])[:64], 'arguments': args})
+    return out
+
+
 def _character(agent):
     """Who the companion is, as the face and gesture directors hand it to
     the decision model: whether a line is a joke, or out of the ordinary,
@@ -401,9 +438,10 @@ def _character(agent):
             'personality': face_director.persona_excerpt(session_service._render_prompt(agent))}
 
 
-def _judge(con, config, agent, rules, stats, counts, rows):
+def _judge(con, config, agent, rules, stats, counts, rows, calls=()):
     """One decision-model request for everything that is due: each tracked
-    moment, and the question of every rule whose wait is over. Returns
+    moment, and the question of every rule whose wait is over. `calls` are
+    the tool calls of the replies under review (_tool_calls). Returns
     (fired rules - one at most -, counters after the tracked moments just
     seen, what was read). With no decision model, or a failed read, only
     rules the coach judges fire. While the last thought the companion got
@@ -419,7 +457,7 @@ def _judge(con, config, agent, rules, stats, counts, rows):
     yes = {}
     if qs and jev.ready(config):
         state = {'character': _character(agent), 'conversation': _window(rows, own_name),
-                 'last_reply': _last_reply(rows, own_name)}
+                 'last_reply': _last_reply(rows, own_name), 'tool_calls': list(calls)}
         try:
             body = jev.ask(config, state, qs)
             yes = {qid: a['yes'] for qid, a in jev.answers(body, qs).items() if 'yes' in a}
@@ -506,11 +544,12 @@ def _ask_coach(agent, config, brain, *, instructions, text, lookups=()):
     return xai_client._extract_response_text(body) or '', store.extract_cost_ticks(usage)
 
 
-def review(con, session, replies=1, tools=()):
+def review(con, session, replies=1, tools=(), calls=()):
     """Read the call as it stands and return {'note': text | None}. The
     browser calls this once a reply has finished, with the rows saved:
     `replies` is how many replies finished since its last review, `tools`
-    the tools the companion called in them."""
+    the tools the companion called in them, `calls` those calls one by one
+    as {'name', 'arguments'}."""
     from . import session_service   # imports this module
     empty = {'note': None}
     if session['state'] != 'active' or session['mode'] != 'voice':
@@ -534,7 +573,7 @@ def review(con, session, replies=1, tools=()):
     rows = store.session_messages(con, session['id'], where='AND is_summarized_into IS NULL')
     if not _window(rows, own_name):
         return empty
-    fired, counts, read = _judge(con, config, agent, rules, stats, counts, rows)
+    fired, counts, read = _judge(con, config, agent, rules, stats, counts, rows, _tool_calls(calls))
     names = [r['name'] or 'Rule' for r in fired]
     # A rule that fires has had its turn, whatever comes of it, and waits a
     # freshly drawn length next time (_since).

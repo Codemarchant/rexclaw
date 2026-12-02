@@ -511,7 +511,8 @@ export class AgentConnection {
         // and not when the caller supplies the opening itself (a heartbeat
         // call injects its own prompt; a second kickoff would speak twice
         // and greet a user the heartbeat says is absent).
-        this._speaksFirst = !!payload.speaks_first && !isCompactionRestart && speaksFirst;
+        this._opensCall = !isCompactionRestart && speaksFirst;
+        this._speaksFirst = !!payload.speaks_first && this._opensCall;
         // Time-aware companions get the user's part of day folded into the
         // opening nudge (see _onWsOpen) — a good-morning rather than a
         // generic hello.
@@ -759,9 +760,14 @@ export class AgentConnection {
             // attempt failed before anyone met them".
             this._everLive = true;
             console.debug(`[voice:${this.connId}] session live`, this.state.muted ? "(muted)" : "");
+            // A "When the call starts" idle event is the companion's own
+            // opening (lib/idle_events.js): it goes in place of the
+            // speaks-first nudge, and whether or not speaks-first is on.
+            const opened = this._opensCall && this.role === "primary"
+                && !!this.manager.idleEvents?.openCall();
             // Speaks-first: primary leg only (peers get the join ceremony).
             // The hidden note stays out of the transcript.
-            if (this._speaksFirst && this.role === "primary") {
+            if (!opened && this._speaksFirst && this.role === "primary") {
                 let text = _t("[System]: The call has just connected and the user is listening. Open the conversation in character - briefly.");
                 if (this._timeAwareOpening) {
                     // Local clock, so the nudge matches the user's day, not
@@ -982,6 +988,9 @@ export class AgentConnection {
             this._closeLiveMemoryAtOutput();
             this.state.thinking = false;
             if (msg.delta) this._assistantTranscriptInProgress += msg.delta;
+            // A simulated chat's viewers follow the line as it arrives
+            // (lib/idle_events.js noteSpeaking).
+            if (msg.delta) this.manager.idleEvents?.noteSpeaking(this.agentName, this._assistantTranscriptInProgress);
             // Motion director: the reply is under way; its sentences feed the
             // speech gesture selector.
             this.avatarApi?.setConversationState?.({ thinking: false });
@@ -2285,7 +2294,7 @@ export class AgentConnection {
         }
         if (!this._dispatchedCallIds) this._dispatchedCallIds = new Set();
         this._dispatchedCallIds.add(callId);
-        this.manager.coach?.noteTool(this, name);
+        this.manager.coach?.noteTool(this, name, argumentsJson);
         this.state.thinking = true;  // hide the freeze gap during execute + audio drain
         if (!SILENT_BROWSER_TOOLS.has(name)) {
             this._appendMessage({

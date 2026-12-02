@@ -1,0 +1,44 @@
+// The simulated chat window (/#simchat, SimChatWindowView.jsx): a dark
+// stream-chat panel that fills its window.
+
+.rx_simchat {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    background: #18181b;
+    color: #efeff1;
+    font-size: 0.875rem;
+    line-height: 1.45;
+
+    .rx_simchat_head {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.6rem 0.8rem;
+        border-bottom: 1px solid #2f2f35;
+        flex: 0 0 auto;
+
+        strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    }
+    .rx_simchat_status { color: #adadb8; font-size: 0.75rem; flex: 0 0 auto; }
+    .rx_simchat_dot {
+        width: 0.55rem;
+        height: 0.55rem;
+        border-radius: 50%;
+        background: #53535f;
+        flex: 0 0 auto;
+        &.is-live { background: #eb0400; }
+    }
+
+    .rx_simchat_list {
+        flex: 1 1 auto;
+        overflow-y: auto;
+        padding: 0.5rem 0.8rem;
+    }
+    .rx_simchat_line {
+        padding: 0.2rem 0;
+        overflow-wrap: anywhere;
+    }
+    .rx_simchat_name { font-weight: 700; }
+    .rx_simchat_empty { color: #adadb8; margin: 0.5rem 0; }
+}

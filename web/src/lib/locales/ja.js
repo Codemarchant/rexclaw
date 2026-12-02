@@ -1283,6 +1283,17 @@ export const JA = {
   "Companion & call": "コンパニオンと通話",
   "Pop back in": "アプリウィンドウに戻す",
   "Transcript window": "トランスクリプトウィンドウ",
+  // The same window driving the Voice view (Settings → General opens it).
+  "Voice view controls": "ボイスビューのコントロール",
+  "Controls window": "コントロールウィンドウ",
+  "Voice view in separate windows": "ボイスビューを別ウィンドウで操作",
+  "For a second monitor, or while streaming: the Voice view's controls (call, outfits, backgrounds, look, gestures, songs, toys) and the conversation, each in a window of its own, so the scene itself can run with nothing over it.":
+    "サブモニターや配信向け：ボイスビューのコントロール（通話、衣装、背景、見た目、ジェスチャー、歌、おもちゃ）と会話をそれぞれ別ウィンドウに出せるので、シーン自体は何も重ねずに表示できます。",
+  "The Voice view isn't answering: the app window is closed, or the avatar is popped out as the desktop mascot (it has its own settings window).":
+    "ボイスビューが応答していません。アプリウィンドウが閉じているか、アバターがデスクトップマスコットとしてポップアウトされています（マスコットには専用の設定ウィンドウがあります）。",
+  "Over the scene": "シーン上の表示",
+  "Everything over the scene goes, and the app window goes full screen. H or Esc over there brings it back.":
+    "シーンに重なる表示をすべて隠し、アプリウィンドウを全画面にします。アプリウィンドウで H または Esc を押すと元に戻ります。",
   "Play on the desktop avatar right away, call or no call.":
     "通話の有無にかかわらず、デスクトップのアバターで即座に再生されます。",
   "Behavior": "動作",
@@ -2157,6 +2168,7 @@ export const JA = {
     "頼めばコンパニオンがスクリーンショットを撮ったり、画面を読んだり、短いクリップを録画したりできます。ツールが呼ばれるまで何もキャプチャされません。",
   "Share screen or camera": "画面またはカメラを共有",
   "Share screen or camera…": "画面またはカメラを共有…",
+  "Screen sharing starts from the app window's Share button.": "画面共有はアプリ画面の共有ボタンから開始します。",
   "The avatar isn't popped out right now — sharing for mascot mode lives with the popped-out avatar.":
     "アバターは現在ポップアウトされていません — マスコットモードの共有はポップアウトしたアバターと一緒に動きます。",
   "Camera is sharing. Your companion only looks when you ask; each look sends one photo.":
@@ -2802,17 +2814,24 @@ export const JA = {
   "Save event": "イベントを保存",
   "Silent stream chat injection (standalone)": "配信チャットをそっと挿入（単独）",
   "Inject after (seconds of quiet)": "挿入までの静かな時間（秒）",
-  "How long after the last line ends before the unread chat slips in - once per quiet stretch. 0 = as soon as the line has finished playing. The companion sees it before its next reply, whether that reply is to you or to an idle event.":
-    "最後のセリフが終わってから未読チャットを差し込むまでの時間です（静かな時間ごとに1回）。0 ならセリフの再生が終わった直後。コンパニオンは次の返答の前にそれを目にします — あなたへの返答でも、アイドルイベントへの返答でも。",
+  "How long after the last line ends before the unread chat slips in. 0 = as soon as the line has finished playing. The companion sees it before its next reply, whether that reply is to you or to an idle event; chat that arrives later in the same quiet stretch goes in just ahead of the next idle event.":
+    "最後のセリフが終わってから未読チャットを差し込むまでの時間です。0 ならセリフの再生が終わった直後。コンパニオンは次の返答の前にそれを目にします — あなたへの返答でも、アイドルイベントへの返答でも。同じ静かな時間のうちにあとから届いたチャットは、次のアイドルイベントの直前に差し込まれます。",
+  "Whose chat slips in: your stream's live chat (Twitch and YouTube, Settings → Live chat), or one of your simulated chats.":
+    "どのチャットを差し込むか：配信のライブチャット（Twitch と YouTube、設定 → ライブチャット）か、模擬チャットのどれか。",
+  "Live chat (Twitch / YouTube)": "ライブチャット（Twitch／YouTube）",
+  "Simulated: %s": "模擬：%s",
   "Optional - e.g. 'Bring it up if something stands out.'": "任意 — 例：「気になるものがあれば話題にして。」",
   "The open idle event has no prompt — finish it or cancel it, then save again.":
     "開いているアイドルイベントにプロンプトがありません。入力するかキャンセルしてから、もう一度保存してください。",
   "e.g. Fish facts": "例：魚の豆知識",
-  "How often this event is picked compared with the others; the percentage is its share while every event can run. Chat events only take part while there is unread chat. 0 never picks it.":
-    "他のイベントと比べてどれくらい選ばれやすいかです。パーセントは、すべてのイベントが実行できるときの割合です。チャットのイベントは未読のチャットがあるときだけ対象になります。0 にすると選ばれません。",
+  "How often this event is picked compared with the others; the percentage is its share while every event can run. Chat events only take part while there is unread chat. 'When the call starts' events are drawn among themselves. 0 never picks it.":
+    "他のイベントと比べてどれくらい選ばれやすいかです。パーセントは、すべてのイベントが実行できるときの割合です。チャットのイベントは未読のチャットがあるときだけ対象になります。「通話の開始時」のイベントは、その中だけで抽選されます。0 にすると選ばれません。",
   "Weight": "重み",
-  "What the event does. Prompt only: its prompt, drawn by weight once the call goes quiet. Read stream chat: the same, plus the newest unread messages from your stream's chat - Twitch and YouTube together, each with the viewer's name - so the companion can pick what to answer; it waits while there's no unread chat. Silent stream chat injection (standalone): not drawn - after its own quiet time the newest unread chat slips in as background the companion sees before its next reply, without asking for one. Channels are set up in Settings → Live chat.":
-    "イベントの動作です。プロンプトのみ：通話が静かになると、重みに応じて選ばれたプロンプトが届きます。配信チャットを読む：同じく、配信チャットの最新の未読メッセージ（Twitch と YouTube をまとめて、それぞれ視聴者の名前付き）を添え、どれに返答するかはコンパニオンが選べます。未読のチャットがない間は待機します。配信チャットをそっと挿入（単独）：抽選には加わらず、専用の静かな時間のあとに最新の未読チャットを背景情報として差し込みます。コンパニオンは次の返答の前にそれを目にしますが、返答を促しはしません。チャンネルは 設定 → ライブチャット で設定します。",
+  "What the event does. Prompt only: its prompt, drawn by weight once the call goes quiet. Read stream chat: the same, plus the newest unread messages from your stream's chat - Twitch and YouTube together, each with the viewer's name - so the companion can pick what to answer; it waits while there's no unread chat. Read simulated stream chat: the same from a simulated chat, whose viewers are companions writing as a stream's audience - for trying a stream out in private. Silent stream chat injection (standalone): not drawn - after its own quiet time the newest unread chat slips in as background the companion sees before its next reply, without asking for one. Channels and simulated chats are set up in Settings → Live chat. When the call starts: not on the quiet clock - its prompt is the companion's opening as soon as a call connects or resumes, in place of the usual 'speaks first' greeting and whether or not that is on; with several, one is drawn by weight. The quiet-time events begin after it.":
+    "イベントの動作です。プロンプトのみ：通話が静かになると、重みに応じて選ばれたプロンプトが届きます。配信チャットを読む：同じく、配信チャットの最新の未読メッセージ（Twitch と YouTube をまとめて、それぞれ視聴者の名前付き）を添え、どれに返答するかはコンパニオンが選べます。未読のチャットがない間は待機します。模擬配信チャットを読む：同じことを模擬チャットで行います。視聴者役のコンパニオンたちが配信の観客として書き込むチャットで、配信を非公開で試すためのものです。配信チャットをそっと挿入（単独）：抽選には加わらず、専用の静かな時間のあとに最新の未読チャットを背景情報として差し込みます。コンパニオンは次の返答の前にそれを目にしますが、返答を促しはしません。チャンネルと模擬チャットは 設定 → ライブチャット で設定します。通話の開始時：静かな時間の抽選には加わりません。通話がつながった（または再開した）直後に、そのプロンプトがコンパニオンの最初の一言になります。通常の「先に話す」挨拶の代わりで、その設定がオフでも働きます。複数ある場合は重みに応じて 1 つ選ばれ、静かな時間のイベントはそのあとに始まります。",
+  "When the call starts": "通話の開始時",
+  "e.g. 'Open the stream: greet chat, say what tonight is about, then ask chat a question to get them going.'":
+    "例：「配信を始めて：チャットに挨拶し、今夜の内容を伝えてから、チャットに質問を投げかけて盛り上げて。」",
   "Type": "種類",
   "Prompt only": "プロンプトのみ",
   "Read stream chat": "配信チャットを読む",
@@ -2837,8 +2856,8 @@ export const JA = {
     "コーチが気づきを送ったあと、コンパニオンがこの数だけ返答するまで、どのルールも確認されません。長い場面のあいだに同時に期限が来たルールが、立て続けではなく、間をあけて1つずつ渡されます。1回の返答で発動するルールは最大1つで、最も期限を過ぎたものが先です。0 = 間隔なし。",
   "Tracked moments": "記録する出来事",
   "Add moment": "出来事を追加",
-  "A yes/no question the decision model answers about every reply, only to keep count: 'Did the companion make a joke in `last_reply`?' gives a rule a 'replies since the last joke' to wait on. Counts are in this companion's own replies, start at zero and carry over from one call to the next. Requires a decision model (Settings → Decision model). A moment an active rule waits on is counted even when it is switched off here.":
-    "判断モデルが返答のたびに答える、はい／いいえの質問です。数を数えるためだけに使います。「Did the companion make a joke in `last_reply`?」なら、ルールが待てる「最後の冗談からの返答数」になります。数はこのコンパニオン自身の返答で数え、0 から始まり、通話をまたいで引き継がれます。判断モデル（設定 → 判断モデル）が必要です。有効なルールが待っている出来事は、ここでオフにしていても数えられます。",
+  "A yes/no question the decision model answers about every reply, only to keep count: 'Did the companion make a joke in `last_reply`?' gives a rule a 'replies since the last joke' to wait on. It can be about a tool too: 'Did the companion call play_sound_effect with the sound applause in `tool_calls`?' reads the tools they called in that reply, each with its name and arguments. Counts are in this companion's own replies, start at zero and carry over from one call to the next. Requires a decision model (Settings → Decision model). A moment an active rule waits on is counted even when it is switched off here.":
+    "判断モデルが返答のたびに答える、はい／いいえの質問です。数を数えるためだけに使います。「Did the companion make a joke in `last_reply`?」なら、ルールが待てる「最後の冗談からの返答数」になります。ツールについても尋ねられます。「Did the companion call play_sound_effect with the sound applause in `tool_calls`?」は、その返答で呼び出したツールを、名前と引数つきで読みます。数はこのコンパニオン自身の返答で数え、0 から始まり、通話をまたいで引き継がれます。判断モデル（設定 → 判断モデル）が必要です。有効なルールが待っている出来事は、ここでオフにしていても数えられます。",
   "No tracked moments yet.": "記録する出来事はまだありません。",
   "Name, e.g. Joke": "名前（例：冗談）",
   "e.g. 'Did the companion make a joke in `last_reply`?'": "例：「Did the companion make a joke in `last_reply`?」",
@@ -2877,8 +2896,8 @@ export const JA = {
   "Yes": "はい",
   "No": "いいえ",
   "Question about the conversation": "会話についての質問",
-  "A yes/no question about the last few lines of the call. Write `conversation` for those lines, `last_reply` for the companion's latest one, and `character` for who the companion is (their name and personality). Ask about one thing that either happened or did not: a narrow question fires seldom, a broad one all the time.":
-    "通話の直近の数行についての、はい／いいえの質問です。その数行は `conversation`、コンパニオンの最新の返答は `last_reply`、コンパニオンがどんな人物か（名前と性格）は `character` と書きます。起きたか起きなかったかがはっきりする1つのことを尋ねてください。狭い質問はめったに発動せず、広い質問はいつも発動します。",
+  "A yes/no question about the last few lines of the call. Write `conversation` for those lines, `last_reply` for the companion's latest one, `tool_calls` for the tools they called in it (each with its name and arguments), and `character` for who the companion is (their name and personality). Ask about one thing that either happened or did not: a narrow question fires seldom, a broad one all the time.":
+    "通話の直近の数行についての、はい／いいえの質問です。その数行は `conversation`、コンパニオンの最新の返答は `last_reply`、その返答で呼び出したツール（名前と引数つき）は `tool_calls`、コンパニオンがどんな人物か（名前と性格）は `character` と書きます。起きたか起きなかったかがはっきりする1つのことを尋ねてください。狭い質問はめったに発動せず、広い質問はいつも発動します。",
   "e.g. 'Is `conversation` at a point where something new could come in naturally?'":
     "例：「Is `conversation` at a point where something new could come in naturally?」",
   "What to ask the coach for": "コーチに依頼すること",
@@ -3664,8 +3683,8 @@ export const JA = {
 
   // Companions list and editor
   "Could not load the starter prompt": "初期プロンプトを読み込めませんでした",
-  "Characters companions created in a roleplay (create_character)":
-    "ロールプレイ中にコンパニオンが作ったキャラクター（create_character）",
+  "Auto-generated: characters companions created in a roleplay (create_character) and viewers generated for a simulated chat":
+    "自動生成：ロールプレイ中にコンパニオンが作ったキャラクター（create_character）と、模擬チャット用に生成した視聴者",
   "Hide auto-generated": "自動生成を隠す",
   "Only auto-generated": "自動生成のみ",
   "auto-generated": "自動生成",
@@ -3704,4 +3723,75 @@ export const JA = {
   "Back to the setup's default voice": "セットアップの既定の声に戻す",
   "Use Grok's list": "Grok のリストを使う",
   "Clear the list": "リストを消去",
+  // Simulated chats (Settings → Live chat) and their idle event
+  "Read simulated stream chat": "模擬配信チャットを読む",
+  "Simulated chat": "模擬チャット",
+  "Simulated chats": "模擬チャット",
+  "Simulated chat: %s": "模擬チャット：%s",
+  "no simulated chat": "模擬チャット未選択",
+  "Choose a simulated chat…": "模擬チャットを選択…",
+  "None yet — add one in Settings → Live chat": "まだありません — 設定 → ライブチャット で追加してください",
+  "The simulated chat this event reads. It writes only during a call whose companion has such an event, and stops a minute after the call ends. Set them up in Settings → Live chat.":
+    "このイベントが読む模擬チャットです。そのようなイベントを持つコンパニオンとの通話中だけ書き込まれ、通話終了の 1 分後に止まります。設定 → ライブチャット で用意します。",
+  "The open idle event has no simulated chat picked — finish it or cancel it, then save again.":
+    "開いているアイドルイベントに模擬チャットが選ばれていません — 仕上げるかキャンセルしてから、もう一度保存してください。",
+  "Try a stream out in private: companions play the viewers and write the chat while you're on a call, following what is said. Give a companion an idle event of the type 'Read simulated stream chat' and pick one of these. A chat writes only during such a call.":
+    "配信を非公開で試せます：通話中、コンパニオンたちが視聴者役として話の流れを追いながらチャットを書き込みます。コンパニオンに「模擬配信チャットを読む」タイプのアイドルイベントを設定し、ここのチャットを選んでください。チャットはそのような通話の間だけ書き込まれます。",
+  "Viewers' brain": "視聴者のブレイン",
+  "Each viewer's own": "各視聴者のもの",
+  "What the viewers write their messages on. Their own: each on the brain their own text chat uses. A setup: all of them on that setup's text chat brain, without changing the companions themselves. A viewer needs about as long as a message takes to write before a reaction shows, so a quick model (one that answers in about a second, without long reasoning) keeps the chat in step with what is being said.":
+    "視聴者がメッセージを書くブレインです。各視聴者のもの：それぞれ自分のテキストチャットと同じブレインで書きます。セットアップ：全員がそのセットアップのテキストチャット用ブレインで書きます（コンパニオン自体の設定は変わりません）。反応が表示されるまでにはメッセージを書く時間がかかるため、速いモデル（長い推論なしで 1 秒ほどで返すもの）を使うと、チャットが話の流れについていけます。",
+  "Add simulated chat": "模擬チャットを追加",
+  "Save simulated chat": "模擬チャットを保存",
+  "No simulated chats yet.": "模擬チャットはまだありません。",
+  "Could not load the simulated chats": "模擬チャットを読み込めませんでした",
+  "Could not save the simulated chat": "模擬チャットを保存できませんでした",
+  "Could not generate viewers": "視聴者を生成できませんでした",
+  "Delete the simulated chat '%s'? Its viewers stay on the Companions tab.":
+    "模擬チャット「%s」を削除しますか？視聴者はコンパニオンタブに残ります。",
+  "(deleted companion)": "（削除されたコンパニオン）",
+  "e.g. Friday test stream": "例：金曜のテスト配信",
+  "Pace": "ペース",
+  "Quiet": "静か",
+  "Steady": "ふつう",
+  "Busy": "にぎやか",
+  "Flood": "洪水",
+  "How fast the chat moves on average. Quiet (2 a minute) is about what a real channel with a few dozen viewers gets; from around 40 a minute a chat stops being a conversation. Messages arrive at random, more of them right after something is said and fewer once the call has been silent for five minutes. Every message is one request to the viewer's brain.":
+    "チャットが平均してどれくらいの速さで流れるかです。「静か」（毎分 2 件）は視聴者数十人の実際のチャンネルと同じくらいで、毎分 40 件あたりからチャットは会話として成り立たなくなります。メッセージはランダムに届き、誰かが話した直後は増え、通話が 5 分間静かだと減ります。メッセージ 1 件ごとに、その視聴者のブレインへリクエストを 1 回送ります。",
+  "Messages a minute": "1 分あたりのメッセージ数",
+  "About the stream": "配信について",
+  "What the viewers are told about the stream they're watching: who is on, what it's about, what the channel is like. They also see the last things said on the call and the chat so far.":
+    "視聴者に伝える配信の説明です：誰が出ているか、何の配信か、どんなチャンネルか。視聴者は通話での直近の発言と、これまでのチャットも見ます。",
+  "e.g. 'A late-night just-chatting stream: Eve and a co-host talk about games and whatever chat brings up.'":
+    "例：「深夜の雑談配信：Eve と相方がゲームやチャットの話題について話します。」",
+  "Viewers": "視聴者",
+  "The companions who write this chat. Each writes as themselves, on the brain their own text chat uses. Weight is how much of the chat is theirs compared with the others - in a real chat a few viewers do most of the talking; 0 keeps them in the list without writing.":
+    "このチャットを書き込むコンパニオンです。それぞれが自分自身として、自分のテキストチャットと同じブレインで書きます。重みは、ほかの視聴者と比べてチャットのどれだけを占めるかです（実際のチャットでは、少数の視聴者が発言の大半を占めます）。0 にすると一覧に残したまま書き込みません。",
+  "Add a companion…": "コンパニオンを追加…",
+  "Generate viewers…": "視聴者を生成…",
+  "Invent new viewers from a rough description. Each becomes an auto-generated companion with the stand-in robot for a picture, and joins this chat.":
+    "大まかな説明から新しい視聴者を作ります。それぞれが、代役ロボットを絵にした自動生成コンパニオンになり、このチャットに加わります。",
+  "Name the chat first.": "先にチャットに名前を付けてください。",
+  "How many": "人数",
+  "Their brain": "ブレイン",
+  "The brain the new viewers write their messages on. It also invents them. Each viewer is a companion, so this can be changed per viewer on the Companions tab later.":
+    "新しい視聴者がメッセージを書くブレインです。視聴者の考案にも使います。視聴者はそれぞれコンパニオンなので、あとでコンパニオンタブから個別に変更できます。",
+  "Who they are, roughly (optional)": "どんな人たちか、大まかに（任意）",
+  "e.g. 'A mix of regulars and newcomers: a couple of jokers, someone who asks a lot of questions, a quiet fan who mostly posts emotes.'":
+    "例：「常連と新規が半々：冗談好きが数人、質問の多い人、ほぼエモートだけの静かなファン。」",
+  "Generating…": "生成中…",
+  "Saves this chat, then adds the new viewers to it.": "このチャットを保存してから、新しい視聴者を加えます。",
+  "No viewers yet — add companions, or generate some.": "視聴者はまだいません — コンパニオンを追加するか、生成してください。",
+  "weight": "重み",
+  "Remove from this chat (the companion stays)": "このチャットから外す（コンパニオンは残ります）",
+  "Chat window": "チャットウィンドウ",
+  "A window that shows the simulated chat as it is written during a call - to watch it yourself, or to capture in your streaming software.":
+    "通話中に書き込まれる模擬チャットを表示するウィンドウです。自分で眺めたり、配信ソフトでキャプチャしたりできます。",
+  "%s viewers": "視聴者 %s 人",
+  "%s messages a minute": "毎分 %s 件",
+  "live": "配信中",
+  "waiting for a call": "通話待ち",
+  "The viewers are just arriving…": "視聴者が集まってきています…",
+  "The chat is written during a call with a companion whose idle events read it.":
+    "チャットは、アイドルイベントでこのチャットを読むコンパニオンとの通話中に書き込まれます。",
 };

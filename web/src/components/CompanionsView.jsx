@@ -71,18 +71,21 @@ const EXAMPLE_IDLE_EVENT = {
     type: "prompt",
     chat_messages: 10,
     after_seconds: 0,
+    chat_sim: null,
     active: true,
 };
 // A fresh row for "Add event" - same key order.
 const NEW_IDLE_EVENT = {
-    name: "", prompt: "", weight: 100, type: "prompt", chat_messages: 10, after_seconds: 0, active: true,
+    name: "", prompt: "", weight: 100, type: "prompt", chat_messages: 10, after_seconds: 0, chat_sim: null, active: true,
 };
 // What an event does (server/idle_events.py TYPES) - room for more later,
 // e.g. donations.
 const IDLE_EVENT_TYPES = [
     ["prompt", "Prompt only"],
     ["stream_chat", "Read stream chat"],
+    ["sim_chat", "Read simulated stream chat"],
     ["silent_chat", "Silent stream chat injection (standalone)"],
+    ["call_start", "When the call starts"],
 ];
 
 function parseIdleEvents(text) {
@@ -571,8 +574,10 @@ export default function CompanionsView({ active }) {
 
     const sort = useListSort("rexclaw.companions_sort");
     const q = query.trim().toLowerCase();
-    // Characters companions made up in a roleplay (create_character).
-    const [madeFilter, setMadeFilter] = useState("all");
+    // Characters companions made up in a roleplay (create_character) and
+    // the viewers generated for a simulated chat: hidden until asked for,
+    // so a room full of chat viewers doesn't bury the user's own companions.
+    const [madeFilter, setMadeFilter] = useState("own");
     const visibleAgents = sort.apply(agents.filter((a) =>
         (!q || (a.name || "").toLowerCase().includes(q))
         && (madeFilter === "all" || !!a.auto_generated === (madeFilter === "generated"))));
@@ -616,7 +621,7 @@ export default function CompanionsView({ active }) {
                             <option value="name">{_t("Sort: name")}</option>
                             <option value="created">{_t("Sort: created")}</option>
                         </select>
-                        <select value={madeFilter} title={_t("Characters companions created in a roleplay (create_character)")}
+                        <select value={madeFilter} title={_t("Auto-generated: characters companions created in a roleplay (create_character) and viewers generated for a simulated chat")}
                                 style={{ flex: "0 0 auto", width: "auto" }}
                                 onChange={(e) => setMadeFilter(e.target.value)}>
                             <option value="all">{_t("All companions")}</option>
@@ -1359,14 +1364,24 @@ function IdleEventsEditor({ editingAgent, setEditingAgent, idScope, registerEdit
         // An open card keeps pointing at its own row.
         setDraft((d) => (d && d._index != null && d._index > i ? { ...d, _index: d._index - 1 } : d));
     };
-    // A silent chat injection's prompt is an optional note.
-    const draftComplete = (d) => d.type === "silent_chat" || !!(d.prompt || "").trim();
+    // The simulated chats a "Read simulated stream chat" event picks from
+    // (Settings → Live chat).
+    const [sims, setSims] = useState([]);
+    useEffect(() => {
+        rpc("/api/chat_sim/list", {}).then((rows) => setSims(rows || [])).catch(() => {});
+    }, []);
+    const simName = (id) => sims.find((s) => s.id === id)?.name;
+    // A silent chat injection's prompt is an optional note; a simulated
+    // chat event has to say which chat it reads.
+    const draftComplete = (d) => (d.type === "silent_chat" || !!(d.prompt || "").trim())
+        && (d.type !== "sim_chat" || !!d.chat_sim);
     /** The list with the open card applied - same key order as
      *  server/idle_events.py's cleaned JSON. */
     const withDraft = (d) => {
         const ev = {
             name: d.name, prompt: d.prompt, weight: d.weight, type: d.type,
-            chat_messages: d.chat_messages, after_seconds: d.after_seconds, active: d.active,
+            chat_messages: d.chat_messages, after_seconds: d.after_seconds,
+            chat_sim: d.chat_sim ?? null, active: d.active,
         };
         return d._index == null ? [ev, ...events] : events.map((e, j) => (j === d._index ? ev : e));
     };
@@ -1380,7 +1395,9 @@ function IdleEventsEditor({ editingAgent, setEditingAgent, idScope, registerEdit
         if (!draft || !editorDirty(draft)) return true;
         if (!draftComplete(draft)) {
             notification.add(
-                _t("The open idle event has no prompt — finish it or cancel it, then save again."),
+                draft.type === "sim_chat" && !draft.chat_sim
+                    ? _t("The open idle event has no simulated chat picked — finish it or cancel it, then save again.")
+                    : _t("The open idle event has no prompt — finish it or cancel it, then save again."),
                 { type: "warning" });
             return false;
         }
@@ -1401,11 +1418,18 @@ function IdleEventsEditor({ editingAgent, setEditingAgent, idScope, registerEdit
     // injections aren't drawn, so they take none.
     const shown = draft ? withDraft(draft) : events;
     const drawnWeight = (e) => (e.type !== "silent_chat" && e.active !== false && e.weight > 0 ? e.weight : 0);
-    const totalWeight = shown.reduce((sum, e) => sum + drawnWeight(e), 0);
-    const shareOf = (e) => (totalWeight ? Math.round((drawnWeight(e) / totalWeight) * 100) : 0);
+    // The types that carry chat messages (the others are just a prompt).
+    const readsChat = (e) => ["stream_chat", "sim_chat", "silent_chat"].includes(e.type);
+    // Two separate draws: the opening when a call starts, and the events of
+    // a quiet stretch. An event's share is within its own.
+    const opens = (e) => e.type === "call_start";
+    const totalWeight = (e) => shown.reduce((sum, o) => sum + (opens(o) === opens(e) ? drawnWeight(o) : 0), 0);
+    const shareOf = (e) => (totalWeight(e) ? Math.round((drawnWeight(e) / totalWeight(e)) * 100) : 0);
     const summary = (ev) => [
         _t(IDLE_EVENT_TYPES.find(([id]) => id === ev.type)?.[1] || "Prompt only"),
-        ev.type !== "prompt" && _t("latest %s", ev.chat_messages ?? 10),
+        ev.type === "sim_chat" && (simName(ev.chat_sim) || _t("no simulated chat")),
+        ev.type === "silent_chat" && !!ev.chat_sim && (simName(ev.chat_sim) || _t("no simulated chat")),
+        readsChat(ev) && _t("latest %s", ev.chat_messages ?? 10),
         ev.type === "silent_chat" && _t("after %s s", ev.after_seconds ?? 0),
         ev.active === false ? _t("inactive") : ev.type !== "silent_chat" && `${shareOf(ev)}%`,
     ].filter(Boolean).join(" · ");
@@ -1421,7 +1445,7 @@ function IdleEventsEditor({ editingAgent, setEditingAgent, idScope, registerEdit
                 </div>
                 {draft.type !== "silent_chat" && (
                     <div>
-                        <label title={_t("How often this event is picked compared with the others; the percentage is its share while every event can run. Chat events only take part while there is unread chat. 0 never picks it.")}>
+                        <label title={_t("How often this event is picked compared with the others; the percentage is its share while every event can run. Chat events only take part while there is unread chat. 'When the call starts' events are drawn among themselves. 0 never picks it.")}>
                             {_t("Weight")}{shareOf(draft) ? ` (${shareOf(draft)}%)` : ""}
                         </label>
                         <input type="number" min={0} max={1000} step={1}
@@ -1430,7 +1454,7 @@ function IdleEventsEditor({ editingAgent, setEditingAgent, idScope, registerEdit
                     </div>
                 )}
                 <div style={{ flex: 2 }}>
-                    <label title={_t("What the event does. Prompt only: its prompt, drawn by weight once the call goes quiet. Read stream chat: the same, plus the newest unread messages from your stream's chat - Twitch and YouTube together, each with the viewer's name - so the companion can pick what to answer; it waits while there's no unread chat. Silent stream chat injection (standalone): not drawn - after its own quiet time the newest unread chat slips in as background the companion sees before its next reply, without asking for one. Channels are set up in Settings → Live chat.")}>
+                    <label title={_t("What the event does. Prompt only: its prompt, drawn by weight once the call goes quiet. Read stream chat: the same, plus the newest unread messages from your stream's chat - Twitch and YouTube together, each with the viewer's name - so the companion can pick what to answer; it waits while there's no unread chat. Read simulated stream chat: the same from a simulated chat, whose viewers are companions writing as a stream's audience - for trying a stream out in private. Silent stream chat injection (standalone): not drawn - after its own quiet time the newest unread chat slips in as background the companion sees before its next reply, without asking for one. Channels and simulated chats are set up in Settings → Live chat. When the call starts: not on the quiet clock - its prompt is the companion's opening as soon as a call connects or resumes, in place of the usual 'speaks first' greeting and whether or not that is on; with several, one is drawn by weight. The quiet-time events begin after it.")}>
                         {_t("Type")}
                     </label>
                     <select value={draft.type || "prompt"} onChange={(ev) => setD({ type: ev.target.value })}>
@@ -1440,8 +1464,34 @@ function IdleEventsEditor({ editingAgent, setEditingAgent, idScope, registerEdit
                     </select>
                 </div>
             </div>
-            {draft.type !== "prompt" && (
+            {readsChat(draft) && (
                 <div className="rx_row">
+                    {draft.type === "sim_chat" && (
+                        <div style={{ flex: 2 }}>
+                            <label title={_t("The simulated chat this event reads. It writes only during a call whose companion has such an event, and stops a minute after the call ends. Set them up in Settings → Live chat.")}>
+                                {_t("Simulated chat")}
+                            </label>
+                            <select value={draft.chat_sim || ""}
+                                    onChange={(ev) => setD({ chat_sim: parseInt(ev.target.value, 10) || null })}>
+                                <option value="">{sims.length ? _t("Choose a simulated chat…") : _t("None yet — add one in Settings → Live chat")}</option>
+                                {sims.map((s) => <option key={s.id} value={s.id}>{s.name || _t("(unnamed)")}</option>)}
+                            </select>
+                        </div>
+                    )}
+                    {draft.type === "silent_chat" && (
+                        <div style={{ flex: 2 }}>
+                            <label title={_t("Whose chat slips in: your stream's live chat (Twitch and YouTube, Settings → Live chat), or one of your simulated chats.")}>
+                                {_t("Chat")}
+                            </label>
+                            <select value={draft.chat_sim || ""}
+                                    onChange={(ev) => setD({ chat_sim: parseInt(ev.target.value, 10) || null })}>
+                                <option value="">{_t("Live chat (Twitch / YouTube)")}</option>
+                                {sims.map((s) => (
+                                    <option key={s.id} value={s.id}>{_t("Simulated: %s", s.name || _t("(unnamed)"))}</option>
+                                ))}
+                            </select>
+                        </div>
+                    )}
                     <div>
                         <label title={_t("How many of the newest unread chat messages to add. Each read catches up: older unread chat is skipped, the way a streamer glances at chat, and no message is read twice.")}>
                             {_t("Latest messages to read")}
@@ -1452,7 +1502,7 @@ function IdleEventsEditor({ editingAgent, setEditingAgent, idScope, registerEdit
                     </div>
                     {draft.type === "silent_chat" && (
                         <div>
-                            <label title={_t("How long after the last line ends before the unread chat slips in - once per quiet stretch. 0 = as soon as the line has finished playing. The companion sees it before its next reply, whether that reply is to you or to an idle event.")}>
+                            <label title={_t("How long after the last line ends before the unread chat slips in. 0 = as soon as the line has finished playing. The companion sees it before its next reply, whether that reply is to you or to an idle event; chat that arrives later in the same quiet stretch goes in just ahead of the next idle event.")}>
                                 {_t("Inject after (seconds of quiet)")}
                             </label>
                             <input type="number" min={0} max={3600} style={{ width: "5.5rem" }}
@@ -1466,7 +1516,9 @@ function IdleEventsEditor({ editingAgent, setEditingAgent, idScope, registerEdit
             <textarea rows={3} value={draft.prompt || ""}
                       placeholder={draft.type === "silent_chat"
                           ? _t("Optional - e.g. 'Bring it up if something stands out.'")
-                          : _t("e.g. 'Look up a random fact about fish online and share your thoughts on it, in a humorous tone.'")}
+                          : draft.type === "call_start"
+                              ? _t("e.g. 'Open the stream: greet chat, say what tonight is about, then ask chat a question to get them going.'")
+                              : _t("e.g. 'Look up a random fact about fish online and share your thoughts on it, in a humorous tone.'")}
                       onChange={(ev) => setD({ prompt: ev.target.value })} />
             <span className="rx_check" style={{ marginTop: "0.25rem" }}>
                 <input id={`idle-${idScope}-active`} type="checkbox" checked={draft.active !== false}

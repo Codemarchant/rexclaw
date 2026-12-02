@@ -20,7 +20,6 @@ export default function MascotShareView() {
     const [mascot, setMascot] = useState(null);
     const [stale, setStale] = useState(true);
     const [onTop, setOnTop] = useState(null);
-    const [previewStream, setPreviewStream] = useState(null);
     const chRef = useRef(null);
 
     useEffect(() => { document.title = _t("Share screen or camera"); }, []);
@@ -61,42 +60,8 @@ export default function MascotShareView() {
 
     const alive = !stale && !!mascot?.share;
     const share = alive ? mascot.share : null;
-    const cameraOn = !!share?.camera;
-    const deviceId = share?.cameraDeviceId || "";
-    const facing = share?.facing || "user";
-
-    // Own preview stream, following the overlay's camera on/off and device.
-    useEffect(() => {
-        if (!cameraOn || typeof navigator.mediaDevices?.getUserMedia !== "function") {
-            setPreviewStream((s) => { for (const t of s?.getTracks() || []) t.stop(); return null; });
-            return undefined;
-        }
-        let cancelled = false;
-        let stream = null;
-        const video = deviceId ? { deviceId: { ideal: deviceId } } : { facingMode: facing };
-        navigator.mediaDevices.getUserMedia({ video: { ...video, width: { ideal: 640 }, height: { ideal: 360 } }, audio: false })
-            .then((s) => {
-                if (cancelled) { for (const t of s.getTracks()) t.stop(); return; }
-                stream = s;
-                setPreviewStream(s);
-            })
-            .catch((e) => console.warn("[mascot-share] preview failed", e));
-        return () => {
-            cancelled = true;
-            for (const t of stream?.getTracks() || []) t.stop();
-            setPreviewStream(null);
-        };
-    }, [cameraOn, deviceId, facing]);
-
-    const send = (msg) => chRef.current?.postMessage(msg);
-    const actions = {
-        setPreferred: (source) => send({ type: "share", action: "preferred", source }),
-        start: (source) => send({ type: "share", action: "start", source }),
-        stop: (source) => send({ type: "share", action: "stop", source }),
-        pickCamera: (id) => send({ type: "share", action: "pick", deviceId: id }),
-        flip: () => send({ type: "share", action: "flip" }),
-        setAwareness: (value) => send({ type: "share", action: "awareness", value }),
-    };
+    const previewStream = useCameraPreview(share);
+    const actions = remoteShareActions((msg) => chRef.current?.postMessage(msg));
 
     return (
         <div className="rx_mascot_share">
@@ -125,4 +90,50 @@ export default function MascotShareView() {
             )}
         </div>
     );
+}
+
+/** This window's own stream on the camera the owner page is sharing, for
+ *  the panel's live preview: it follows the owner's camera on/off and
+ *  device from its `share` snapshot (null = no panel up, no stream). Also
+ *  the Voice view's controls window, which shows the same panel. */
+export function useCameraPreview(share) {
+    const [previewStream, setPreviewStream] = useState(null);
+    const cameraOn = !!share?.camera;
+    const deviceId = share?.cameraDeviceId || "";
+    const facing = share?.facing || "user";
+    useEffect(() => {
+        if (!cameraOn || typeof navigator.mediaDevices?.getUserMedia !== "function") {
+            setPreviewStream((s) => { for (const t of s?.getTracks() || []) t.stop(); return null; });
+            return undefined;
+        }
+        let cancelled = false;
+        let stream = null;
+        const video = deviceId ? { deviceId: { ideal: deviceId } } : { facingMode: facing };
+        navigator.mediaDevices.getUserMedia({ video: { ...video, width: { ideal: 640 }, height: { ideal: 360 } }, audio: false })
+            .then((s) => {
+                if (cancelled) { for (const t of s.getTracks()) t.stop(); return; }
+                stream = s;
+                setPreviewStream(s);
+            })
+            .catch((e) => console.warn("[mascot-share] preview failed", e));
+        return () => {
+            cancelled = true;
+            for (const t of stream?.getTracks() || []) t.stop();
+            setPreviewStream(null);
+        };
+    }, [cameraOn, deviceId, facing]);
+    return previewStream;
+}
+
+/** The share panel's actions as commands to the owner page (`send` posts
+ *  on its controls channel). */
+export function remoteShareActions(send) {
+    return {
+        setPreferred: (source) => send({ type: "share", action: "preferred", source }),
+        start: (source) => send({ type: "share", action: "start", source }),
+        stop: (source) => send({ type: "share", action: "stop", source }),
+        pickCamera: (id) => send({ type: "share", action: "pick", deviceId: id }),
+        flip: () => send({ type: "share", action: "flip" }),
+        setAwareness: (value) => send({ type: "share", action: "awareness", value }),
+    };
 }

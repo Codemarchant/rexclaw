@@ -15,8 +15,11 @@ import BackgroundMusicControls from "./BackgroundMusicControls.jsx";
  *  (a server render, so it runs from here) and sends play / pause / stop
  *  over the mascot settings channel. The overlay's snapshot carries the
  *  stage's status back. No stage camera on the desktop: the mascot window
- *  frames the avatar itself. */
-export default function MascotSongsTab({ mascot, alive, send }) {
+ *  frames the avatar itself.
+ *
+ *  `forView`: the same tab in the Voice view's controls window, driving
+ *  that view's stage — which does have the stage camera. */
+export default function MascotSongsTab({ mascot, alive, send, forView = false }) {
     const local = useReactive(stage.state);             // this window's stage: only its teach progress is used
     const agentId = mascot?.selectedAgentId ?? null;
     const agentName = (mascot?.agents || []).find((a) => a.id === agentId)?.name || _t("They");
@@ -29,6 +32,8 @@ export default function MascotSongsTab({ mascot, alive, send }) {
     const [busy, setBusy] = useState("");
     const [mode, setMode] = useState("companion");
     const [opts, setOpts] = useState({ dance: true, lane: true, mic: true, difficulty: "medium", vocalDb: 0 });
+    // The Voice view's stage camera (on by default there, models/stage.js).
+    const [camera, setCamera] = useState(true);
 
     const refresh = async () => {
         const data = await rpc("/api/songs/bootstrap", { agent_id: agentId });
@@ -68,10 +73,15 @@ export default function MascotSongsTab({ mascot, alive, send }) {
         await rpc("/api/voicelab/profiles/assign", { agent_id: agentId, profile_id: profileId });
         await refresh();
     });
-    const perform = () => send({ type: "stage", action: "play", songId: selected, mode, options: opts });
+    const perform = () => send({
+        type: "stage", action: "play", songId: selected, mode,
+        options: forView ? { ...opts, camera } : opts,
+    });
 
     const MODES = [
-        ["companion", _t("%s sings", agentName), _t("They sing and dance on your desktop.")],
+        ["companion", _t("%s sings", agentName), forView
+            ? _t("They sing and dance; turn on scoring below to sing along.")
+            : _t("They sing and dance on your desktop.")],
         ["duet", _t("Duet"), song?.duet ? _t("They sing part one, you sing part two.") : _t("You take turns: every other line is yours.")],
         ["solo", _t("You sing"), _t("Karaoke for you: the backing plays, they dance, your singing is scored.")],
     ];
@@ -89,7 +99,9 @@ export default function MascotSongsTab({ mascot, alive, send }) {
             </section>
             <section>
                 <h3><i className="fa fa-music" /> {_t("Songs")}</h3>
-                <p className="text-muted">{_t("Your companion sings and dances on the desktop, with the lyrics under them.")}</p>
+                <p className="text-muted">{forView
+                    ? _t("Stage: your companion sings and dances to a song, karaoke style")
+                    : _t("Your companion sings and dances on the desktop, with the lyrics under them.")}</p>
                 <fieldset disabled={!alive}>
                     {lab?.status?.installed && (
                         <>
@@ -200,6 +212,13 @@ export default function MascotSongsTab({ mascot, alive, send }) {
                                     <label htmlFor={id}>{label}</label>
                                 </div>
                             ))}
+                        {forView && (
+                            <div className="rx_check" title={_t("Cut between close-ups, waist shots and wide shots on the bar lines, like a music show.")}>
+                                <input id="rx_ms_cam" type="checkbox" checked={camera} disabled={performing}
+                                       onChange={(e) => setCamera(e.target.checked)} />
+                                <label htmlFor="rx_ms_cam">{_t("Stage camera")}</label>
+                            </div>
+                        )}
                         {mode !== "companion" && (
                             <div className="rx_mascot_song_row">
                                 <div className="rx_check">

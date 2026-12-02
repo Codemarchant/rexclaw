@@ -1329,6 +1329,26 @@ CREATE TABLE IF NOT EXISTS manga_pages (
     created_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_manga_pages_agent ON manga_pages (agent_id, id);
+
+-- Simulated stream chats (chat_sim.py; Settings → Live chat): a stream's
+-- chat written by companions playing its viewers, for trying a stream out
+-- in private. A companion reads one through a 'sim_chat' idle event that
+-- names it. `about` tells the viewers what the stream is;
+-- messages_per_minute is the chat's average pace; viewers is a JSON list
+-- of {agent_id, weight} - who writes, and how much of the chat is theirs
+-- (relative, like idle-event weights). brain: '' = each viewer writes on
+-- the brain their own text chat uses, else a voice setup's id - every
+-- viewer writes on that setup's text chat brain (a quick model keeps the
+-- chat in step with the stream).
+CREATE TABLE IF NOT EXISTS chat_sims (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL DEFAULT '',
+    about TEXT NOT NULL DEFAULT '',
+    messages_per_minute REAL NOT NULL DEFAULT 6,
+    viewers TEXT NOT NULL DEFAULT '[]',
+    brain TEXT NOT NULL DEFAULT '',
+    created_at TEXT
+);
 """
 
 
@@ -1810,6 +1830,9 @@ MIGRATIONS = (
     # schema comment.
     "ALTER TABLE messages ADD COLUMN grounding_json TEXT",
     "ALTER TABLE sessions ADD COLUMN pending_grounding_json TEXT",
+    # A simulated chat's own brain for its viewers (see the chat_sims schema
+    # comment).
+    "ALTER TABLE chat_sims ADD COLUMN brain TEXT NOT NULL DEFAULT ''",
 )
 
 

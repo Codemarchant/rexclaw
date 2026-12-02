@@ -6,7 +6,7 @@ that knows when the companion's audio finished playing and when the user
 last spoke or typed. The server stores each companion's list (the
 agents.idle_events JSON column), cleans it on save, and hands the usable
 events to a call at session start. Chat-reading events draw on the live
-chat feed in live_chat.py."""
+chat feed in live_chat.py, or on a simulated chat (chat_sim.py)."""
 import json
 
 # Every event note starts with this (web/src/lib/idle_events.js NOTE_PREFIX).
@@ -17,10 +17,14 @@ NOTE_PREFIX = '[Idle event'
 
 # What an event does: 'prompt' = its prompt, drawn by weight in a quiet
 # stretch; 'stream_chat' = the same plus the newest unread stream-chat
-# messages (live_chat.take); 'silent_chat' = not drawn - after its own
-# after_seconds of quiet the newest unread chat goes in as background for
-# the companion's next reply, without asking for one.
-TYPES = ('prompt', 'stream_chat', 'silent_chat')
+# messages (live_chat.take); 'sim_chat' = the same from a simulated chat
+# instead, the one its chat_sim names (chat_sim.take); 'silent_chat' = not
+# drawn - after its own after_seconds of quiet the newest unread chat goes
+# in as background for the companion's next reply, without asking for one
+# (live chat's, or the simulated chat's its chat_sim names); 'call_start' =
+# not on the quiet clock - one of them, drawn by weight, is the companion's
+# opening when a call connects, in place of the speaks-first nudge.
+TYPES = ('prompt', 'stream_chat', 'sim_chat', 'silent_chat', 'call_start')
 
 _MAX_EVENTS = 50
 # A stream-chat event takes at most this many of the newest unread
@@ -39,7 +43,7 @@ def _int(value, lo, hi, fallback):
 
 def clean_events(value):
     """The idle_events list in its stored shape: {name, prompt, weight,
-    type, chat_messages, after_seconds, active} dicts. Accepts the list or its JSON text; malformed
+    type, chat_messages, after_seconds, chat_sim, active} dicts. Accepts the list or its JSON text; malformed
     entries are dropped rather than refused (imports carry whatever another
     install wrote). Weights are relative - 100 is the editor's default, so a
     lone event reads as 100%."""
@@ -59,12 +63,16 @@ def clean_events(value):
             'prompt': str(item.get('prompt') or '')[:_MAX_PROMPT],
             'weight': _int(item.get('weight', 100), 0, 1000, 100),
             'type': item.get('type') if item.get('type') in TYPES else 'prompt',
-            # 'stream_chat' only: how many of the newest unread messages ride
-            # along. Kept for the other types too, so switching back doesn't
+            # The chat-reading types: how many of the newest unread messages
+            # ride along. Kept for 'prompt' too, so switching back doesn't
             # lose the number.
             'chat_messages': _int(item.get('chat_messages', 10), 1, _MAX_CHAT_MESSAGES, 10),
             # 'silent_chat' only: seconds of quiet before the chat goes in.
             'after_seconds': _int(item.get('after_seconds', 0), 0, 3600, 0),
+            # The simulated chat it reads (chat_sims.id): a 'sim_chat'
+            # event's, and a 'silent_chat' one's when it reads a simulated
+            # chat instead of live chat (None).
+            'chat_sim': _int(item.get('chat_sim'), 0, 2 ** 31, 0) or None,
             'active': bool(item.get('active', True)),
         })
     return out
@@ -86,7 +94,8 @@ def call_payload(agent):
         return None
     events = [e for e in clean_events(agent['idle_events'])
               if e['active'] and (e['type'] == 'silent_chat'
-                                  or (e['prompt'].strip() and e['weight'] > 0))]
+                                  or (e['prompt'].strip() and e['weight'] > 0))
+              and (e['type'] != 'sim_chat' or e['chat_sim'])]
     if not events:
         return None
     lo = _int(agent['idle_events_min_seconds'], 1, 3600, 10)
@@ -96,5 +105,5 @@ def call_payload(agent):
         'max_unanswered': _int(agent['idle_events_max_unanswered'], 0, 1000, 6),
         'events': [{'name': e['name'], 'prompt': e['prompt'].strip(), 'weight': e['weight'],
                     'type': e['type'], 'chat_messages': e['chat_messages'],
-                    'after_seconds': e['after_seconds']} for e in events],
+                    'after_seconds': e['after_seconds'], 'chat_sim': e['chat_sim']} for e in events],
     }

@@ -7,6 +7,7 @@ import { wakeWord, wakeState } from "../lib/wake_word";
 import { useReactive } from "../lib/reactive";
 import { useUnsavedGuard } from "../lib/unsaved_guard";
 import { services } from "../services/index";
+import { openTranscriptWindow, openViewControlsWindow } from "../services/controls_link";
 import { UnsavedBar } from "./UnsavedUI.jsx";
 import HotkeysSettings from "./HotkeysSettings.jsx";
 import ModelsDialog from "./ModelsDialog.jsx";
@@ -14,6 +15,7 @@ import CreditsDialog from "./CreditsDialog.jsx";
 import VoiceLabSettings from "./VoiceLabSettings.jsx";
 import DecisionLocalSettings from "./DecisionLocalSettings.jsx";
 import VoiceSetupsSettings from "./VoiceSetupsSettings.jsx";
+import ChatSimSettings from "./ChatSimSettings.jsx";
 import ExtensionsSettings from "./ExtensionsSettings.jsx";
 import GrokSignIn from "./GrokSignIn.jsx";
 
@@ -616,6 +618,20 @@ export default function SettingsView({ active }) {
                         </div>
                         <div />
                         <div />
+                    </div>
+                    <div style={{ marginTop: "0.75rem" }}>
+                        <label>{_t("Voice view in separate windows")}</label>
+                        <p className="text-muted small" style={{ margin: "0 0 0.4rem" }}>
+                            {_t("For a second monitor, or while streaming: the Voice view's controls (call, outfits, backgrounds, look, gestures, songs, toys) and the conversation, each in a window of its own, so the scene itself can run with nothing over it.")}
+                        </p>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem" }}>
+                            <button type="button" className="btn btn-sm" onClick={openViewControlsWindow}>
+                                <i className="fa fa-sliders" /> {_t("Controls window")}
+                            </button>
+                            <button type="button" className="btn btn-sm" onClick={openTranscriptWindow}>
+                                <i className="fa fa-comments" /> {_t("Transcript window")}
+                            </button>
+                        </div>
                     </div>
                 </section>
 
@@ -1563,6 +1579,7 @@ export default function SettingsView({ active }) {
                                    onChange={(ev) => setField("live_chat_blocked_words", ev.target.value)} />
                         </div>
                     </div>
+                    <ChatSimSettings active={active} />
                 </section>
 
                 <section>

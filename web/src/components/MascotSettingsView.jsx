@@ -6,9 +6,20 @@ import { AMBIENCE_OPTIONS, ART_STYLE_OPTIONS, EFFECTS_PRESET_OPTIONS, LIGHTING_P
 import { EMOTIONS, GESTURES } from "../models/avatar_catalog";
 import { CAPTION_HOLD_OPTIONS, useCaptionPrefs } from "../lib/caption_prefs";
 import { CAPTION_SIZES } from "./Captions.jsx";
+import { VIEW_CONTROLS_CHANNEL, openTranscriptWindow } from "../services/controls_link";
 import MascotSongsTab from "./MascotSongsTab.jsx";
 import MascotToysTab from "./MascotToysTab.jsx";
 import NeuralMotionSection from "./NeuralMotionSection.jsx";
+import SharePanel from "./SharePanel.jsx";
+import { remoteShareActions, useCameraPreview } from "./MascotShareView.jsx";
+
+// The Voice view's movement modes: [id, label, hint], as in its walk panel.
+const MOVE_KINDS = [
+    ["walk", "Walk", "Moves the companion. It stays facing however it stopped, so you can pose it"],
+    ["camera", "Camera", "Flies the camera itself; companions untouched"],
+    ["auto", "Camera - auto follow", "Walks the companion like Walk, while the camera directs itself: it follows them from the front in a wide shot that shows the room, and now and then moves in to waist-up or the face for a while when they finish a line. Drag or zoom to take the camera back until the next shot"],
+    ["avatar", "Walk as me", "First person as your own avatar (Settings → Your avatar): WASD walks you, drag to look around, look down to see your body. With no avatar set you walk as an unseen camera at eye height"],
+];
 
 /** Mascot settings window (/#mascot-settings) — the mascot's full control
  *  panel in one friendly place, opened from the overlay island's ⚙ or the
@@ -29,8 +40,19 @@ import NeuralMotionSection from "./NeuralMotionSection.jsx";
  *  - Shell-owned settings (hide controls, hide between calls, open in mascot
  *    mode) go straight to the Electron bridge and work with the overlay
  *    closed too; pushes keep the checkboxes honest wherever one is flipped.
+ *
+ *  `surface="view"` is the Voice view's controls window (/#view-controls,
+ *  opened from Settings → General): the same page driving the app window's
+ *  Voice view instead, over that view's own channel, so it can be run from
+ *  another monitor with nothing showing over the scene. The mascot-only
+ *  sections (window size and placement, ghost mode, roaming, the captions
+ *  strip) give way to that view's own: what shows over the scene, walk
+ *  mode, group calls and the share panel. It needs no desktop shell, so it
+ *  opens in a plain browser too.
  */
-export default function MascotSettingsView() {
+export default function MascotSettingsView({ surface = "mascot" }) {
+    const forView = surface === "view";
+    const heading = forView ? _t("Voice view controls") : _t("Mascot settings");
     const bridge = window.rexclawDesktop;
     const [tab, setTab] = useState("settings");
     const [mascot, setMascot] = useState(null);   // last state snapshot from the overlay
@@ -67,7 +89,7 @@ export default function MascotSettingsView() {
             .catch(() => setLibraryGestures([]));
     }, [tab]);
 
-    useEffect(() => { document.title = _t("Mascot settings"); }, []);
+    useEffect(() => { document.title = heading; }, []);
 
     useEffect(() => {
         window.rexclawDesktop?.windowPin?.().then((v) => setOnTop(v)).catch(() => {});
@@ -84,7 +106,7 @@ export default function MascotSettingsView() {
     // means the overlay is closed: grey the overlay-owned controls out
     // rather than letting them edit nothing.
     useEffect(() => {
-        const ch = new BroadcastChannel(MASCOT_SETTINGS_CHANNEL);
+        const ch = new BroadcastChannel(forView ? VIEW_CONTROLS_CHANNEL : MASCOT_SETTINGS_CHANNEL);
         chRef.current = ch;
         let lastAt = 0;
         ch.onmessage = (ev) => {
@@ -105,8 +127,9 @@ export default function MascotSettingsView() {
     }, []);
 
     // Shell-side settings: fetch once, then follow pushes (wherever flipped).
+    // All the mascot's.
     useEffect(() => {
-        if (!bridge) return;
+        if (!bridge || forView) return;
         bridge.mascotControlsHidden?.().then((v) => setControlsHidden(!!v)).catch(() => {});
         bridge.mascotHideIdle?.().then((v) => setHideIdle(!!v)).catch(() => {});
         bridge.startupMascot?.().then((v) => setStartInMascot(!!v)).catch(() => {});
@@ -151,7 +174,22 @@ export default function MascotSettingsView() {
     const isLive = alive && mascot.status === "live";
     const busy = alive && (mascot.status === "live" || mascot.status === "connecting");
 
-    if (!bridge) {
+    // The Voice view's share panel sits in this window (the mascot's has a
+    // window of its own): opened from the call row, with this window's own
+    // camera stream for the preview while it's up.
+    const [showShare, setShowShare] = useState(false);
+    // In a browser a screen share only starts from a click on the Voice
+    // view itself: the page that captures needs one, and a command from
+    // here carries none. Screen shows here once it's on, to stop it.
+    const screenFromHere = !!bridge || !!mascot?.share?.screen;
+    const share = alive && mascot.share && forView && !screenFromHere
+        ? { ...mascot.share, screenSupported: false, preferred: "camera" }
+        : mascot?.share;
+    const sharePanel = forView && showShare && alive ? share : null;
+    const previewStream = useCameraPreview(sharePanel);
+    const shareActions = remoteShareActions(send);
+
+    if (!bridge && !forView) {
         return (
             <div className="rx_settings rx_mascot_settings">
                 <div className="rx_settings_inner">
@@ -196,7 +234,7 @@ export default function MascotSettingsView() {
             <div className="rx_settings_inner">
                 <section>
                     <h3 className="rx_mascot_set_head">
-                        <span><i className="fa fa-cog" /> {_t("Mascot settings")}</span>
+                        <span><i className={forView ? "fa fa-sliders" : "fa fa-cog"} /> {heading}</span>
                         {onTop !== null && (
                             <button className={"btn btn-sm " + (onTop ? "btn-primary" : "btn-light")}
                                     onClick={togglePin} title={_t("Always on top")}>
@@ -226,13 +264,18 @@ export default function MascotSettingsView() {
                             <i className="fa fa-child" /> {_t("Body motion")}
                         </button>
                     </div>
-                    {!alive && (
+                    {!alive && !forView && (
                         <div className="rx_mascot_set_offline">
                             <span>{_t("The avatar isn't popped out. Most settings come alive when it is.")}</span>
                             <button className="btn btn-sm btn-primary"
                                     onClick={() => bridge.runHotkeyAction?.("mascot.toggle")}>
                                 <i className="fa fa-external-link" /> {_t("Pop out avatar")}
                             </button>
+                        </div>
+                    )}
+                    {!alive && forView && (
+                        <div className="rx_mascot_set_offline">
+                            <span>{_t("The Voice view isn't answering: the app window is closed, or the avatar is popped out as the desktop mascot (it has its own settings window).")}</span>
                         </div>
                     )}
                 </section>
@@ -281,12 +324,13 @@ export default function MascotSettingsView() {
                                         <i className="fa fa-stop" /> {_t("End")}
                                     </button>
                                 )}
-                                {mascot?.share && (mascot.share.screenSupported || mascot.share.cameraSupported) && (
-                                    // Screen / Camera sharing has its own window
-                                    // (same one the island's share button opens).
+                                {share && (share.screenSupported || share.cameraSupported) && (
+                                    // Screen / Camera sharing: the mascot's has its
+                                    // own window (same one the island's share button
+                                    // opens), the Voice view's panel opens below.
                                     <button className={"btn btn-sm " + (mascot.share.screen || mascot.share.camera ? "btn-primary" : "btn-light")}
                                             title={_t("Share your screen or camera — lets the companion take a look, grab screenshots or record clips on request")}
-                                            onClick={() => bridge.openMascotShare?.()}>
+                                            onClick={() => (forView ? setShowShare(!showShare) : bridge.openMascotShare?.())}>
                                         <i className={mascot.share.recording
                                             ? "fa fa-circle text-danger"
                                             : mascot.share.camera && !mascot.share.screen ? "fa fa-camera" : "fa fa-desktop"} />
@@ -294,19 +338,126 @@ export default function MascotSettingsView() {
                                     </button>
                                 )}
                             </div>
+                            {sharePanel && (
+                                <div className="rx_mascot_set_call">
+                                    <SharePanel className="rx_share_popover--inline" share={sharePanel}
+                                                actions={shareActions} previewStream={previewStream} />
+                                    {!screenFromHere && mascot.share.screenSupported && (
+                                        <p className="text-muted small mb-0">
+                                            {_t("Screen sharing starts from the app window's Share button.")}
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+                            {/* Group call (the Voice view's): who joined, and
+                                adding another. Only while live, as over there. */}
+                            {forView && isLive && (() => {
+                                const peers = mascot.peers || [];
+                                const taken = new Set([Number(mascot.callAgentId) || Number(mascot.selectedAgentId),
+                                                       ...peers.map((p) => Number(p.agentId))]);
+                                const free = (mascot.agents || []).filter((a) => !taken.has(Number(a.id)));
+                                if (!peers.length && !free.length) return null;
+                                return (
+                                    <div className="rx_mascot_set_call">
+                                        {peers.map((p) => (
+                                            <button key={p.connId} className="btn btn-sm btn-light"
+                                                    title={_t("Remove from call")}
+                                                    onClick={() => send({ type: "peer", action: "remove", connId: p.connId })}>
+                                                <i className="fa fa-user" /> {p.agentName || _t("Agent")} <i className="fa fa-times" />
+                                            </button>
+                                        ))}
+                                        {free.length > 0 && (
+                                            // value stays "" so it reads as the prompt again once someone is added
+                                            <select value="" style={{ width: "auto" }}
+                                                    title={_t("Add another agent to the call")}
+                                                    onChange={(ev) => {
+                                                        if (ev.target.value) send({ type: "peer", action: "add", id: Number(ev.target.value) });
+                                                    }}>
+                                                <option value="">{_t("Add agent to call…")}</option>
+                                                {free.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                                            </select>
+                                        )}
+                                    </div>
+                                );
+                            })()}
                             <div className="rx_mascot_set_call">
-                                <button className="btn btn-sm btn-light"
-                                        title={_t("Back to the app window")}
-                                        onClick={() => send({ type: "popback" })}>
-                                    <i className="fa fa-window-restore" /> {_t("Pop back in")}
-                                </button>
-                                <button className="btn btn-sm btn-light"
-                                        onClick={() => bridge.runHotkeyAction?.("app.transcriptWindow")}>
+                                {!forView && (
+                                    <button className="btn btn-sm btn-light"
+                                            title={_t("Back to the app window")}
+                                            onClick={() => send({ type: "popback" })}>
+                                        <i className="fa fa-window-restore" /> {_t("Pop back in")}
+                                    </button>
+                                )}
+                                <button className="btn btn-sm btn-light" onClick={openTranscriptWindow}>
                                     <i className="fa fa-comments" /> {_t("Transcript window")}
                                 </button>
                             </div>
                         </fieldset>
                     </section>
+
+                    {forView && (
+                        <section>
+                            <h3><i className="fa fa-television" /> {_t("Over the scene")}</h3>
+                            <fieldset disabled={!alive}>
+                                {check("rx_vc_immersive", _t("Immersive view (hide all UI)"),
+                                    _t("Everything over the scene goes, and the app window goes full screen. H or Esc over there brings it back."),
+                                    mascot?.immersive,
+                                    (v) => send({ type: "set", key: "immersive", value: v }))}
+                                {check("rx_vc_controls", _t("Show agent selector + call controls"), null,
+                                    mascot?.showControls,
+                                    (v) => send({ type: "set", key: "showControls", value: v }))}
+                                {check("rx_vc_transcript", _t("Show transcript"), null,
+                                    mascot?.showTranscript,
+                                    (v) => send({ type: "set", key: "showTranscript", value: v }))}
+                                {check("rx_vc_float", _t("Type over the scene: one message box, full-width scene"), null,
+                                    mascot?.floatCompose,
+                                    (v) => send({ type: "set", key: "floatCompose", value: v }))}
+                                {check("rx_vc_status", _t("Show call status bar"), null,
+                                    mascot?.showStatusRow,
+                                    (v) => send({ type: "set", key: "showStatusRow", value: v }))}
+                            </fieldset>
+                        </section>
+                    )}
+
+                    {/* Walk mode only exists inside a 3D scene background. */}
+                    {forView && alive && mascot.canWalk && (
+                        <section>
+                            <h3><i className="fa fa-gamepad" /> {_t("Movement mode")}</h3>
+                            {check("rx_vc_walk",
+                                _t("Enable walk mode (WASD / arrow keys — number keys pick which character to move in a group call)"),
+                                null, mascot.walkMode,
+                                (v) => send({ type: "set", key: "walkMode", value: v }))}
+                            <fieldset disabled={!mascot.walkMode}>
+                                <div className="rx_mascot_set_grid">
+                                    {MOVE_KINDS.map(([id, label, hint]) => (
+                                        <button key={id} title={_t(hint)}
+                                                className={"btn btn-sm " + (mascot.walkMode && mascot.moveKind === id ? "btn-primary" : "btn-light")}
+                                                onClick={() => send({ type: "moveKind", kind: id })}>
+                                            {_t(label)}
+                                        </button>
+                                    ))}
+                                </div>
+                            </fieldset>
+                            {check("rx_vc_faceme", _t("Face me when I'm close"),
+                                _t("When you come within a few metres, companions turn their head and shoulders toward you, over whatever they're doing, talking included. Works with every movement mode and in VR"),
+                                mascot.faceViewer,
+                                (v) => send({ type: "set", key: "faceViewer", value: v }))}
+                            <div className="rx_mascot_set_grid">
+                                <button className="btn btn-sm btn-light"
+                                        title={_t("Reset to this scene's default position (discards any hand-placed spot) and its default camera framing")}
+                                        onClick={() => send({ type: "placement", action: "reset" })}>
+                                    <i className="fa fa-undo" /> {_t("Reset to default")}
+                                </button>
+                                {mascot.canSetDefaultPlacement && (
+                                    <button className="btn btn-sm btn-light"
+                                            title={_t("Make the CURRENT position/facing this scene's new default spawn point for everyone")}
+                                            onClick={() => send({ type: "placement", action: "setDefault" })}>
+                                        <i className="fa fa-thumb-tack" /> {_t("Set as default")}
+                                    </button>
+                                )}
+                            </div>
+                        </section>
+                    )}
 
                     <section>
                         <h3><i className="fa fa-sliders" /> {_t("Behavior")}</h3>
@@ -323,14 +474,16 @@ export default function MascotSettingsView() {
                                 </div>
                             )}
                             {check("rx_ms_fullbody", _t("Full body view"),
-                                _t("Whole character instead of the face. Drag to rotate, scroll to zoom, Shift + drag to move. In a group call, Shift + drag a companion to move just them, Shift + right-drag to turn them, and scroll while holding to resize them."),
+                                // (The mascot's mouse controls; the Voice view's
+                                // differ a little and are on its own button.)
+                                forView ? null : _t("Whole character instead of the face. Drag to rotate, scroll to zoom, Shift + drag to move. In a group call, Shift + drag a companion to move just them, Shift + right-drag to turn them, and scroll while holding to resize them."),
                                 mascot?.fullBody,
                                 (v) => send({ type: "set", key: "fullBody", value: v }))}
-                            {check("rx_ms_ghost", _t("Ghost mode"),
+                            {!forView && check("rx_ms_ghost", _t("Ghost mode"),
                                 _t("Clicks pass through to whatever is behind the window, and the avatar fades out of the cursor's way."),
                                 mascot?.ghost,
                                 (v) => send({ type: "set", key: "ghost", value: v }))}
-                            {mascot?.ghost && (() => {
+                            {!forView && mascot?.ghost && (() => {
                                 // Opacity under the cursor, shown as a percentage.
                                 const pct = Math.round((mascot.ghostFade ?? 0.15) * 100);
                                 return (
@@ -346,7 +499,7 @@ export default function MascotSettingsView() {
                                     </div>
                                 );
                             })()}
-                            {check("rx_ms_follow", _t("Follow the cursor"),
+                            {!forView && check("rx_ms_follow", _t("Follow the cursor"),
                                 _t("Eyes and head track your mouse across the desktop."),
                                 mascot?.cursorFollow,
                                 (v) => send({ type: "set", key: "cursorFollow", value: v }))}
@@ -358,15 +511,17 @@ export default function MascotSettingsView() {
                             _t("Hair and clothes dodge the cursor, ruffle on quick sweeps and bounce when clicked."),
                             renderPrefs.touch,
                             (v) => updateRenderPrefs({ touch: v }))}
-                        <fieldset disabled={!alive}>
-                            {check("rx_ms_pin", _t("Always on top"),
-                                _t("Keep the avatar above every other window."),
-                                mascot?.pinned,
-                                (v) => send({ type: "set", key: "pinned", value: v }))}
-                        </fieldset>
+                        {!forView && (
+                            <fieldset disabled={!alive}>
+                                {check("rx_ms_pin", _t("Always on top"),
+                                    _t("Keep the avatar above every other window."),
+                                    mascot?.pinned,
+                                    (v) => send({ type: "set", key: "pinned", value: v }))}
+                            </fieldset>
+                        )}
                     </section>
 
-                    <section>
+                    {!forView && <section>
                         <h3><i className="fa fa-arrows" /> {_t("Placement")}</h3>
                         <fieldset disabled={!alive}>
                             <label>{_t("Window size")}</label>
@@ -429,17 +584,18 @@ export default function MascotSettingsView() {
                                 </button>
                             </div>
                         </fieldset>
-                    </section>
+                    </section>}
 
                     <section>
                         <h3><i className="fa fa-lightbulb-o" /> {_t("Look")}</h3>
                         {/* Overlay-owned (the mascot page paints it), unlike
-                            the look prefs below — greyed out with it closed. */}
-                        {check("rx_ms_backdrop", _t("Show a background"), null,
+                            the look prefs below — greyed out with it closed.
+                            The Voice view always has its background. */}
+                        {!forView && check("rx_ms_backdrop", _t("Show a background"), null,
                             mascot?.backdrop,
                             (v) => send({ type: "set", key: "backdrop", value: v }),
                             !alive)}
-                        {alive && mascot?.backdrop && (mascot.backgrounds || []).length > 1 && (
+                        {alive && (forView || mascot?.backdrop) && (mascot.backgrounds || []).length > 1 && (
                             <div className="rx_mascot_set_item">
                                 <label htmlFor="rx_ms_background">{_t("Background")}</label>
                                 <select id="rx_ms_background" value={mascot.backgroundKey || ""}
@@ -471,7 +627,9 @@ export default function MascotSettingsView() {
                         <div className="rx_mascot_set_item">
                             <label htmlFor="rx_ms_art">{_t("Art style")}</label>
                             <select id="rx_ms_art" value={renderPrefs.art}
-                                    title={_t("Repaint your companion live in a medium, like a paper cut-out on the desktop.")}
+                                    title={forView
+                                        ? _t("Repaint the whole scene live in a medium: oil on canvas, watercolour, manga ink and screentone, a three-colour risograph print or pixel art. Your companion keeps moving, talking and blinking inside the painting.")
+                                        : _t("Repaint your companion live in a medium, like a paper cut-out on the desktop.")}
                                     onChange={(ev) => updateRenderPrefs({ art: ev.target.value })}>
                                 {ART_STYLE_OPTIONS.map(([id, label]) => (
                                     <option key={id} value={id}>{_t(label)}</option>
@@ -497,7 +655,7 @@ export default function MascotSettingsView() {
                             (v) => updateRenderPrefs({ moodMarks: v }))}
                     </section>
 
-                    <section>
+                    {!forView && <section>
                         <h3><i className="fa fa-eye-slash" /> {_t("Visibility & startup")}</h3>
                         {check("rx_ms_controls", _t("Hide avatar controls"),
                             _t("The floating controls never show, even on hover. Right-click the avatar or use the tray to get back here."),
@@ -511,7 +669,44 @@ export default function MascotSettingsView() {
                             _t("Start as the desktop companion instead of the app window. From the next launch."),
                             startInMascot,
                             (v) => setShell(bridge.setStartupMascot, setStartInMascot, v))}
-                    </section>
+                    </section>}
+
+                    {/* The Voice view's captions run along the bottom of the
+                        scene: per-browser prefs it reads itself, so these
+                        work with it away too. (The mascot's strip, below, is
+                        a window of the shell's.) */}
+                    {forView && (
+                        <section>
+                            <h3><i className="fa fa-cc" /> {_t("Stream captions")}</h3>
+                            {check("rx_vc_captions", _t("Show captions"),
+                                _t("Their words along the bottom as they speak, live-subtitle style."),
+                                captionPrefs.fullscreen,
+                                (v) => updateCaptionPrefs({ fullscreen: v }))}
+                            {captionPrefs.fullscreen && (<>
+                                <div className="rx_mascot_set_item">
+                                    <label htmlFor="rx_vc_caption_lines">{_t("Caption lines")}</label>
+                                    <select id="rx_vc_caption_lines" value={captionPrefs.lines}
+                                            onChange={(ev) => updateCaptionPrefs({ lines: +ev.target.value })}>
+                                        {[2, 3, 4].map((n) => <option key={n} value={n}>{n}</option>)}
+                                    </select>
+                                </div>
+                                <div className="rx_mascot_set_item">
+                                    <label htmlFor="rx_vc_caption_size">{_t("Caption size")}</label>
+                                    <select id="rx_vc_caption_size" value={captionPrefs.size}
+                                            onChange={(ev) => updateCaptionPrefs({ size: ev.target.value })}>
+                                        {CAPTION_SIZES.map(([id, label]) => <option key={id} value={id}>{_t(label)}</option>)}
+                                    </select>
+                                </div>
+                                <div className="rx_mascot_set_item">
+                                    <label htmlFor="rx_vc_caption_hold">{_t("Lines stay for")}</label>
+                                    <select id="rx_vc_caption_hold" value={captionPrefs.hold}
+                                            onChange={(ev) => updateCaptionPrefs({ hold: +ev.target.value })}>
+                                        {CAPTION_HOLD_OPTIONS.map(([s, label]) => <option key={s} value={s}>{_t(label)}</option>)}
+                                    </select>
+                                </div>
+                            </>)}
+                        </section>
+                    )}
 
                     {captions && (
                         <section>
@@ -576,7 +771,7 @@ export default function MascotSettingsView() {
                     )}
 
                     {/* Last: the whole-screen mode, apart from the window's own settings. */}
-                    {mascot?.roamAvailable !== false && (
+                    {!forView && mascot?.roamAvailable !== false && (
                         <section>
                             <h3><i className="fa fa-paw" /> {_t("Roaming")}</h3>
                             <fieldset disabled={!alive}>
@@ -639,9 +834,11 @@ export default function MascotSettingsView() {
                 {tab === "emotions" && <>
                     <section>
                         <h3><i className="fa fa-smile-o" /> {_t("Emotions")}</h3>
-                        <p className="text-muted">
-                            {_t("Play on the desktop avatar right away, call or no call.")}
-                        </p>
+                        {!forView && (
+                            <p className="text-muted">
+                                {_t("Play on the desktop avatar right away, call or no call.")}
+                            </p>
+                        )}
                         <fieldset disabled={!alive}>
                             <div className="rx_mascot_set_grid">
                                 {EMOTIONS.map((emo) => (
@@ -659,7 +856,9 @@ export default function MascotSettingsView() {
                         <h3><i className="fa fa-hand-paper-o" /> {_t("Gestures")}</h3>
                         <fieldset disabled={!alive}>
                             <div className="rx_mascot_set_grid">
-                                {GESTURES.map((g) => (
+                                {/* The Voice view lists only the built-ins the
+                                    avatar is limited to, when it is. */}
+                                {GESTURES.filter((g) => !mascot?.baseGestures || mascot.baseGestures.includes(g.id)).map((g) => (
                                     <button key={g.id} className="btn btn-sm btn-light"
                                             title={_t(g.label) + (g.loop ? " " + _t("(loops)") : "")}
                                             onClick={() => send({ type: "gesture", id: g.id })}>
@@ -707,7 +906,7 @@ export default function MascotSettingsView() {
                     )}
                 </>}
 
-                {tab === "songs" && <MascotSongsTab mascot={mascot} alive={alive} send={send} />}
+                {tab === "songs" && <MascotSongsTab mascot={mascot} alive={alive} send={send} forView={forView} />}
                 {tab === "toys" && <MascotToysTab mascot={mascot} alive={alive} send={send} />}
                 {tab === "motion" && (
                     <section>

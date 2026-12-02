@@ -2,6 +2,7 @@ import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";
 import CaptionsWindowView from "./components/CaptionsWindowView.jsx";
+import SimChatWindowView from "./components/SimChatWindowView.jsx";
 import "./styles/base.scss";
 import "./styles/avatar_canvas.scss";
 import "./styles/full_view.scss";
@@ -15,6 +16,7 @@ import "./styles/memory_galaxy.scss";
 import "./styles/stage.scss";
 import "./styles/manga.scss";
 import "./styles/captions.scss";
+import "./styles/sim_chat.scss";
 
 // Desktop mascot overlay (#mascot): the Electron window is transparent, so
 // the page must be too. Tag the root before first paint — the CSS override
@@ -30,4 +32,9 @@ if (/^#mascot(-resume)?$/.test(window.location.hash)) {
 const CAPTIONS_MODE = /^#captions/.test(window.location.hash);
 if (CAPTIONS_MODE) document.documentElement.classList.add("rx_mascot_mode");
 
-createRoot(document.getElementById("root")).render(CAPTIONS_MODE ? <CaptionsWindowView /> : <App />);
+// Simulated chat window (#simchat): a bare chat panel, likewise not an App
+// instance.
+const SIMCHAT_MODE = /^#simchat/.test(window.location.hash);
+
+createRoot(document.getElementById("root")).render(
+    CAPTIONS_MODE ? <CaptionsWindowView /> : SIMCHAT_MODE ? <SimChatWindowView /> : <App />);

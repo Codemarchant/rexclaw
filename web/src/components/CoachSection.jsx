@@ -268,7 +268,7 @@ export default function CoachSection({ editingAgent, setEditingAgent, idScope, r
             </div>
             {draft.judge !== "coach" && (
                 <>
-                    <label title={_t("A yes/no question about the last few lines of the call. Write `conversation` for those lines, `last_reply` for the companion's latest one, and `character` for who the companion is (their name and personality). Ask about one thing that either happened or did not: a narrow question fires seldom, a broad one all the time.")}>
+                    <label title={_t("A yes/no question about the last few lines of the call. Write `conversation` for those lines, `last_reply` for the companion's latest one, `tool_calls` for the tools they called in it (each with its name and arguments), and `character` for who the companion is (their name and personality). Ask about one thing that either happened or did not: a narrow question fires seldom, a broad one all the time.")}>
                         {_t("Question about the conversation")}
                     </label>
                     <textarea rows={2} value={draft.question || ""}
@@ -368,7 +368,7 @@ export default function CoachSection({ editingAgent, setEditingAgent, idScope, r
                             </button>
                         </div>
                         <p className="text-muted small" style={{ margin: "0.25rem 0" }}>
-                            {_t("A yes/no question the decision model answers about every reply, only to keep count: 'Did the companion make a joke in `last_reply`?' gives a rule a 'replies since the last joke' to wait on. Counts are in this companion's own replies, start at zero and carry over from one call to the next. Requires a decision model (Settings → Decision model). A moment an active rule waits on is counted even when it is switched off here.")}
+                            {_t("A yes/no question the decision model answers about every reply, only to keep count: 'Did the companion make a joke in `last_reply`?' gives a rule a 'replies since the last joke' to wait on. It can be about a tool too: 'Did the companion call play_sound_effect with the sound applause in `tool_calls`?' reads the tools they called in that reply, each with its name and arguments. Counts are in this companion's own replies, start at zero and carry over from one call to the next. Requires a decision model (Settings → Decision model). A moment an active rule waits on is counted even when it is switched off here.")}
                         </p>
                         {!moments.length && (
                             <p className="text-muted small" style={{ margin: "0.25rem 0" }}>{_t("No tracked moments yet.")}</p>

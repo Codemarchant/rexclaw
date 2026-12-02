@@ -16,7 +16,7 @@ from . import call_music, decision_local, heartbeat, memory_vectors, parent_watc
 from .avatar_packs import USER_ASSETS_DIR, USER_PACKS_DIR, scan_packs
 from .db import ASSETS_DIR, FILES_DIR, connect, get_config, init_db
 from .errors import UserError
-from .routes import (audio, avatars, extensions, games, heartbeats, live_chat, manga, minecraft, misc,
+from .routes import (audio, avatars, chat_sim, extensions, games, heartbeats, live_chat, manga, minecraft, misc,
                      music, neural_motion, pipeline, songs, sound_effects, text, voice, voicelab)
 from .lore_seeds import seed_lore_if_empty
 from .seeds import migrate_default_outfit_sections, seed_if_empty
@@ -127,6 +127,7 @@ app.include_router(avatars.router)
 app.include_router(minecraft.router)
 app.include_router(games.router)
 app.include_router(live_chat.router)
+app.include_router(chat_sim.router)
 app.include_router(audio.router)
 app.include_router(songs.router)
 app.include_router(music.router)

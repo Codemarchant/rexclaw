@@ -46,7 +46,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import avatar_packs, languages, lore_tools, memory_tools, portraits
+from . import avatar_packs, idle_events, languages, lore_tools, memory_tools, portraits
 from .db import ASSETS_DIR, FILES_DIR, utcnow
 from .errors import UserError
 from .pipeline import engines as pipeline_engines, setups as voice_setups
@@ -1031,6 +1031,15 @@ def import_companion_zip(con, zip_path):
             # stream chat) in calls on its own - the list is there to review.
             if "idle_events_enabled" in vals:
                 vals["idle_events_enabled"] = 0
+            # A simulated-chat event names a chat by its id on the install
+            # it came from; here that id is nothing, or some other chat. A
+            # silent injection without one reads live stream chat instead,
+            # so one that read a simulated chat lands switched off.
+            if "idle_events" in vals:
+                vals["idle_events"] = idle_events.events_json(
+                    [{**e, "chat_sim": None,
+                      "active": e["active"] and not (e["type"] == "silent_chat" and e["chat_sim"])}
+                     for e in idle_events.clean_events(vals["idle_events"])])
             # The conversation coach too: its rules send the call to a
             # second model and put thoughts in the companion's head, which
             # the person importing has to switch on themselves.

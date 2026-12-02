@@ -52,6 +52,7 @@ let mascotWindow = null;         // pop-out avatar overlay (frameless, transpare
 let mascotPinned = true;         // page's always-on-top toggle, mirrored shell-side
 let mascotSettingsWindow = null; // mascot settings (normal window)
 let mascotShareWindow = null;    // mascot screen/camera share panel (normal window)
+let viewControlsWindow = null;   // the Voice view's controls window (normal window)
 let transcriptWindow = null;     // pop-out transcript mirror (normal window)
 let captionsWindow = null;       // stream captions strip that comes with the mascot (transparent)
 let tray = null;
@@ -1597,14 +1598,69 @@ ipcMain.handle("mascot-share-open", () => {
     return true;
 });
 
-// Per-window "always on top" pin for the transcript + mascot settings
-// windows (default on — they'd otherwise open buried under the topmost
-// mascot). Keyed by which window is asking, so the pages need no window
-// identity of their own; other windows get null and hide the button.
+// ---------------------------------------------------------------------------
+// Voice view controls window
+// ---------------------------------------------------------------------------
+// A normal window on /#view-controls — the app window's Voice view driven
+// from a window of its own (Settings → General opens it): for a second
+// monitor while the scene itself is streamed or shown full screen with
+// nothing over it. The same page as the mascot settings window, linked to
+// the Voice view over its own BroadcastChannel in the page layer.
+
+function createViewControlsWindow() {
+    if (viewControlsWindow && !viewControlsWindow.isDestroyed()) {
+        viewControlsWindow.focus();
+        return;
+    }
+    // On top by default like its siblings, so it stays reachable beside a
+    // full-screen scene; the window's own pin button flips it.
+    const onTop = loadSettings().viewControlsOnTop !== false;
+    viewControlsWindow = new BrowserWindow({
+        width: 500,
+        height: 760,
+        minWidth: 360,
+        minHeight: 480,
+        title: "Rexclaw — Voice view controls",
+        backgroundColor: "#f1f5f9",
+        autoHideMenuBar: true,
+        alwaysOnTop: onTop,
+        webPreferences: {
+            preload: path.join(__dirname, "preload.js"),
+            contextIsolation: true,
+            nodeIntegration: false,
+            spellcheck: false,
+        },
+    });
+    if (onTop) viewControlsWindow.setAlwaysOnTop(true, "screen-saver");
+    viewControlsWindow.webContents.setWindowOpenHandler(({ url }) => {
+        if (/^https?:\/\/(localhost|127\.0\.0\.1)[:/]/.test(url)) return { action: "allow" };
+        shell.openExternal(url);
+        return { action: "deny" };
+    });
+    viewControlsWindow.on("closed", () => { viewControlsWindow = null; });
+    viewControlsWindow.loadURL(`${serverScheme}://127.0.0.1:${serverPort}/#view-controls`);
+}
+
+ipcMain.handle("view-controls-open", () => {
+    createViewControlsWindow();
+    return true;
+});
+
+// Whether the avatar is popped out as the mascot. The Voice view asks before
+// it answers its controls window: while the mascot is up the app window is
+// hidden, and the mascot's own settings window is the one to use.
+ipcMain.handle("mascot-is-open", () => !!(mascotWindow && !mascotWindow.isDestroyed()));
+
+// Per-window "always on top" pin for the transcript, mascot settings and
+// Voice view controls windows (default on — they'd otherwise open buried
+// under the topmost mascot). Keyed by which window is asking, so the pages
+// need no window identity of their own; other windows get null and hide
+// the button.
 function windowPinKey(win) {
     if (win && win === transcriptWindow) return "transcriptOnTop";
     if (win && win === mascotSettingsWindow) return "mascotSettingsOnTop";
     if (win && win === mascotShareWindow) return "mascotShareOnTop";
+    if (win && win === viewControlsWindow) return "viewControlsOnTop";
     return null;
 }
 

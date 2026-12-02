@@ -14,7 +14,7 @@ import ConfirmDialog from "./components/ConfirmDialog.jsx";
 import AffectionOfferDialog from "./components/AffectionOfferDialog.jsx";
 import { UnsavedDialog } from "./components/UnsavedUI.jsx";
 import { unsavedGuard, getUnsavedHandlers, clearUnsaved } from "./lib/unsaved_guard";
-import { uiState, toggleImmersive, MASCOT_MODE, MASCOT_SETTINGS_MODE, MASCOT_SHARE_MODE, TRANSCRIPT_MODE } from "./lib/ui_state";
+import { uiState, toggleImmersive, MASCOT_MODE, MASCOT_SETTINGS_MODE, MASCOT_SHARE_MODE, TRANSCRIPT_MODE, VIEW_CONTROLS_MODE } from "./lib/ui_state";
 import MascotShareView from "./components/MascotShareView.jsx";
 import { startHotkeys } from "./lib/hotkeys";
 import { wakeWord } from "./lib/wake_word";
@@ -24,6 +24,9 @@ import { startTranscriptOwner } from "./services/transcript_sync";
 import { useReactive } from "./lib/reactive";
 import { _t, i18nState } from "./lib/i18n";
 import { rpc } from "./lib/rpc";
+
+// Windows that only drive another page: they never own a call or an avatar.
+const CONTROLS_WINDOW = MASCOT_SETTINGS_MODE || MASCOT_SHARE_MODE || VIEW_CONTROLS_MODE;
 
 const TABS = [
     { id: "voice", label: "Voice", icon: "fa-microphone" },
@@ -111,20 +114,24 @@ export default function App() {
     }, [ui.requestedTab]);
     // Any call-capable page (main view or mascot) mirrors its transcript to
     // /#transcript windows; mirror windows themselves stay passive — and so
-    // do the mascot settings and share windows, which never own a call.
+    // do the mascot settings, share and Voice view controls windows, which
+    // never own a call.
     useEffect(() => {
-        if (!TRANSCRIPT_MODE && !MASCOT_SETTINGS_MODE && !MASCOT_SHARE_MODE) startTranscriptOwner();
+        if (!TRANSCRIPT_MODE && !CONTROLS_WINDOW) startTranscriptOwner();
     }, []);
     // Keyboard shortcuts: every page instance loads the bindings and listens.
     // The views register the handlers for the actions they own.
     useEffect(() => startHotkeys(), []);
     // Voice activation standby ("hey Eve") — the service no-ops unless the
-    // feature is enabled and elects one window to hold the mic.
-    useEffect(() => { wakeWord.start(); }, []);
+    // feature is enabled and elects one window to hold the mic. Never a
+    // controls window (the mascot's settings and share windows, the Voice
+    // view's controls): each ranks level with the app window, and a call
+    // one of them won would start in a page with no avatar.
+    useEffect(() => { if (!CONTROLS_WINDOW) wakeWord.start(); }, []);
     // Heartbeat call mode — one elected window polls for due "call the
     // user" heartbeats and answers by starting the call.
-    useEffect(() => { heartbeatCall.start(); }, []);
-    useEffect(() => { heartbeatNotify.start(); }, []);
+    useEffect(() => { if (!CONTROLS_WINDOW) heartbeatCall.start(); }, []);
+    useEffect(() => { if (!CONTROLS_WINDOW) heartbeatNotify.start(); }, []);
     // A desktop notification click lands on the Chat tab; TextView takes it
     // from there (and clears the request once it has opened the session).
     // Read the request at render time: `ns` is the live proxy, and TextView's
@@ -182,6 +189,14 @@ export default function App() {
         return (
             <>
                 <MascotShareView />
+                <Toasts />
+            </>
+        );
+    }
+    if (VIEW_CONTROLS_MODE) {
+        return (
+            <>
+                <MascotSettingsView surface="view" />
                 <Toasts />
             </>
         );

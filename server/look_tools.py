@@ -91,6 +91,7 @@ STAND_IN_LOOK = {
     "vrm": "/assets/png_looks/stand_in.png",
     "frames": {key: f"/assets/png_looks/stand_in_{key}.png" for key in avatar_packs.PNG_FRAME_KEYS},
 }
+STAND_IN_NAME = "Stand-in robot"
 
 # create_character's prompt fields: {field: (description, required)}, in
 # the order of the new-companion template's sections (seeds.STARTER_PROMPT)
@@ -401,6 +402,62 @@ def _create_outfit(con, agent, config, arguments):
     }
 
 
+def unique_name(con, name):
+    """`name`, or "name 2", "name 3"... when a companion already has it."""
+    languages.install(con)
+    unique, n = name, 2
+    while con.execute("SELECT 1 FROM agents WHERE unicode_fold(name) = unicode_fold(?)", (unique,)).fetchone():
+        unique, n = f"{name} {n}", n + 1
+    return unique
+
+
+def insert_character(con, *, name, prompt, avatar_id, kept=None, when_to_call="", **cols):
+    """A companion row marked auto-generated; returns its id. Every enable_
+    flag is off (the two legacy mode flags aside, which nothing reads) but
+    the ones in `kept`. Time-aware resume keeps its default (on);
+    speaks_first is on, so a call started with the character later opens in
+    character. `cols`: what it runs on (provider, voice_setup, text_brain)
+    and its voice."""
+    kept = kept or {}
+    names = [r[1] for r in con.execute("PRAGMA table_info(agents)")]
+    off = {c: 0 for c in names if c.startswith("enable_")
+           and c not in ("enable_voice_mode", "enable_text_mode", *kept)}
+    vals = {
+        **off,
+        **kept,
+        "speaks_first": 1,
+        **cols,
+        "name": name,
+        "system_prompt": prompt,
+        "avatar_id": avatar_id,
+        "auto_generated": 1,
+        "sequence": 1000,
+        "when_to_call_description": when_to_call,
+    }
+    cur = con.execute(f"INSERT INTO agents ({', '.join(vals)}) VALUES ({', '.join('?' * len(vals))})",
+                      tuple(vals.values()))
+    return cur.lastrowid
+
+
+def stand_in_avatar(con):
+    """The id of an avatar that is just the stand-in robot, shared by
+    characters that never get a picture of their own (a simulated chat's
+    viewers): the user's "Stand-in robot" avatar, made on first use."""
+    row = con.execute("SELECT id, pack_key FROM avatars WHERE vrm_path = ? AND name = ?"
+                      " ORDER BY id LIMIT 1", (STAND_IN_LOOK["vrm"], STAND_IN_NAME)).fetchone()
+    if row and row['pack_key'] and avatar_packs.pack_is_editable(row['pack_key']):
+        return row['id']
+    pack_key = avatar_packs.create_pack(STAND_IN_NAME)
+    try:
+        return avatar_packs.write_manifest(con, pack_key, {
+            "name": STAND_IN_NAME, "outfits": [], "gestures": [], "backgrounds": [],
+            **STAND_IN_LOOK,
+        })
+    except Exception:
+        avatar_packs.delete_pack(con, pack_key)
+        raise
+
+
 def _create_character(con, session, agent, config, arguments):
     if not agent['enable_create_character']:
         return {"error": "Creating characters is turned off for this companion."}
@@ -426,10 +483,7 @@ def _create_character(con, session, agent, config, arguments):
     elif voices:
         voice_cols["pipeline_voice"] = json.dumps({str(setup.call_connection): voice})
 
-    unique, n = name, 2
-    languages.install(con)
-    while con.execute("SELECT 1 FROM agents WHERE unicode_fold(name) = unicode_fold(?)", (unique,)).fetchone():
-        unique, n = f"{name} {n}", n + 1
+    unique = unique_name(con, name)
 
     skip_picture = arguments.get("skip_picture") is True
     pack_key = avatar_packs.create_pack(unique)
@@ -455,39 +509,22 @@ def _create_character(con, session, agent, config, arguments):
         avatar_packs.delete_pack(con, pack_key)
         raise
 
-    # Every enable_ flag off (the two legacy mode flags aside, which
-    # nothing reads) except: memory, so a character kept for later
-    # remembers the scenes it was in; and the call-companion pair, so it
-    # can leave the call itself (remove_agent_from_call with 0) when its
-    # part is done. Not end_call: from a character in a group call it would
-    # hang up the whole call, not just its own part. Time-aware resume
-    # keeps its default (on); speaks_first is on, so a call started with
-    # the character later opens in character.
-    kept = {"enable_memory_tools": 1, "enable_call_agents_tool": 1}
-    cols = [r[1] for r in con.execute("PRAGMA table_info(agents)")]
-    off = {c: 0 for c in cols if c.startswith("enable_")
-           and c not in ("enable_voice_mode", "enable_text_mode", *kept)}
-    vals = {
-        **off,
-        **kept,
-        "speaks_first": 1,
-        **voice_cols,
-        "name": unique,
-        "system_prompt": prompt,
-        "avatar_id": avatar_id,
-        "auto_generated": 1,
-        "sequence": 1000,
-        "provider": agent['provider'],
-        "voice_setup": setup_choice,
-        "text_brain": settings["text_brain"] or agent['text_brain'],
-        "when_to_call_description": f"A character {agent['name']} created for a roleplay.",
-    }
-    cur = con.execute(f"INSERT INTO agents ({', '.join(vals)}) VALUES ({', '.join('?' * len(vals))})",
-                      tuple(vals.values()))
+    # Memory, so a character kept for later remembers the scenes it was in;
+    # and the call-companion pair, so it can leave the call itself
+    # (remove_agent_from_call with 0) when its part is done. Not end_call:
+    # from a character in a group call it would hang up the whole call, not
+    # just its own part.
+    agent_id = insert_character(
+        con, name=unique, prompt=prompt, avatar_id=avatar_id,
+        kept={"enable_memory_tools": 1, "enable_call_agents_tool": 1},
+        provider=agent['provider'], voice_setup=setup_choice,
+        text_brain=settings["text_brain"] or agent['text_brain'],
+        when_to_call=f"A character {agent['name']} created for a roleplay.",
+        **voice_cols)
     con.commit()
     return {
         "ok": True,
-        "agent_id": cur.lastrowid,
+        "agent_id": agent_id,
         "name": unique,
         "status": "joining",
         "note": (f"{unique} is joining the call now and will greet everyone in a few "
