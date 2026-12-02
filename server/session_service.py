@@ -2105,8 +2105,16 @@ def compact_session(con, session):
     if not session['needs_summary']:
         return {'compacted': False, 'reason': 'no_pending_summary'}
 
+    before = store.newest_rollup_id(con, session['id'])
     rollup_id = generate_session_summary(con, session)
     if not rollup_id:
+        # Someone else's summary landed while this one waited its turn: the
+        # call before this one ended, or was hung up, with its summary still
+        # being written. This call was started on the conversation as it
+        # was before that, so it swaps to that summary like one of its own.
+        landed = store.newest_rollup_id(con, session['id'])
+        if landed != before:
+            return {'compacted': True, 'rollup_id': landed}
         store.update_session(con, session['id'], needs_summary=0)
         con.commit()
         return {'compacted': False, 'reason': 'nothing_absorbed'}

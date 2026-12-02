@@ -467,6 +467,19 @@ def next_sequence(con, session_id):
     return (row['sequence'] if row else 0) + 1
 
 
+def newest_rollup_id(con, session_id):
+    """The id of the session's newest summary, None before its first. A
+    live call compares it to tell a summary written since the call got its
+    conversation (routes/pipeline._record_request,
+    session_service.compact_session)."""
+    row = con.execute(
+        "SELECT id FROM messages WHERE session_id = ? AND is_summary_rollup = 1 "
+        "ORDER BY sequence DESC, id DESC LIMIT 1",
+        (session_id,),
+    ).fetchone()
+    return row['id'] if row else None
+
+
 def insert_message(con, session_id, *, sequence=None, role, content='',
                    speaker=None,
                    tool_name=None, tool_arguments_json=None, tool_result_json=None,

@@ -2678,7 +2678,12 @@ export class AgentConnection {
                 // takes the max so retries are idempotent.
                 total_input_tokens: this._runningTokens.input,
                 total_output_tokens: this._runningTokens.output,
-                ...(this._lastRequestTokens ? { context_tokens: this._lastRequestTokens } : {}),
+                // Not once a summary is owed: until the swap this socket
+                // still sends the whole old conversation, and the server
+                // takes the first size reported after a summary as what
+                // summarising can't shrink (setups.context_full).
+                ...(this._lastRequestTokens && !this._compactionPending && !this._compacting
+                    ? { context_tokens: this._lastRequestTokens } : {}),
             });
             // Server flagged the session for mid-session compaction.
             if (resp && resp.needs_compaction) {

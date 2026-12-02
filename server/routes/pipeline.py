@@ -10,6 +10,7 @@ import time
 import numpy as np
 from fastapi import APIRouter, Body, Depends, WebSocket
 
+from .. import store
 from ..db import connect, get_config
 from ..errors import UserError
 from ..pipeline import session as pipeline_session, setups
@@ -42,13 +43,15 @@ async def pipeline_socket(ws: WebSocket):
     try:
         config = get_config(con)
         setup = setups.get(con, setup_id)
+        summary_row = store.newest_rollup_id(con, session_id)
     finally:
         con.close()
     try:
         if setup is None:
             raise UserError('This voice setup was deleted - start the call again.')
-        leg = pipeline_session.PipelineSession(ws, session_id=session_id, config=config, setup=setup,
-                                               on_request=lambda tokens, brain: _record_request(session_id, tokens, brain))
+        leg = pipeline_session.PipelineSession(
+            ws, session_id=session_id, config=config, setup=setup,
+            on_request=lambda tokens, brain: _record_request(session_id, tokens, brain, summary_row))
     except Exception as e:
         _logger.exception('voice pipeline: could not start')
         await ws.send_json({'type': 'error', 'error': {'type': 'server_error', 'message': str(e)}})
@@ -57,16 +60,27 @@ async def pipeline_socket(ws: WebSocket):
     await leg.run()
 
 
-def _record_request(session_id, tokens, brain):
+def _record_request(session_id, tokens, brain, summary_row):
     """A reply's request size, for the budget meter; once it reaches the
     brain's 'Summarise at' (setups.context_full) the session owes a
     summary, which the browser's next transcript save hears as
-    needs_compaction and compacts, as for any session over budget."""
+    needs_compaction and compacts, as for any session over budget.
+    `summary_row`: the session's newest summary when this call's socket
+    opened (store.newest_rollup_id)."""
     con = connect()
     try:
         row = con.execute('SELECT context_tokens, context_floor FROM sessions WHERE id = ?',
                           (session_id,)).fetchone()
         if row is None:
+            return
+        # A summary written since this socket opened is not in what it
+        # sends: the call keeps the whole old conversation until the browser
+        # swaps to the summarised one at its next free moment
+        # (agent_connection._maybeRunCompaction). A reply in between is not
+        # the first request after the summary - taken as the floor, it put
+        # the next summary half a limit past the size that asked for this
+        # one - and no reason for another.
+        if store.newest_rollup_id(con, session_id) != summary_row:
             return
         # The first request after a summary (floor -1) sets the floor.
         floor = tokens if row['context_floor'] < 0 else row['context_floor']
