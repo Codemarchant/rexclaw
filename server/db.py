@@ -381,6 +381,13 @@ CREATE TABLE IF NOT EXISTS config (
     live_chat_youtube_api_key TEXT NOT NULL DEFAULT '',
     live_chat_ignored_users TEXT NOT NULL DEFAULT 'Nightbot, StreamElements, Streamlabs, Moobot, Fossabot',
     live_chat_blocked_words TEXT NOT NULL DEFAULT '',
+    -- Chat filter (live_chat.screen): yes/no questions the decision model
+    -- answers about each message an idle event reads, before the companion
+    -- sees it - a JSON list of {id, name, question, reference, active}, the
+    -- reply filter's shape (reply_filter.clean_filters). A message any of
+    -- them answers yes to is dropped, and so is one whose check failed.
+    live_chat_filter_enabled INTEGER NOT NULL DEFAULT 0,
+    live_chat_filters TEXT NOT NULL DEFAULT '[]',
     -- Lifetime/today spend (USD) accrued from xAI's usage.cost_in_usd_ticks.
     -- Informational only in the standalone (it's the user's own key).
     spend_lifetime_usd REAL NOT NULL DEFAULT 0,
@@ -817,6 +824,14 @@ CREATE TABLE IF NOT EXISTS agents (
     coach_moments TEXT NOT NULL DEFAULT '[]',
     coach_tools TEXT NOT NULL DEFAULT '[]',
     coach_gap INTEGER NOT NULL DEFAULT 0,
+    -- Reply filter (server/reply_filter.py): yes/no questions the decision
+    -- model answers about each line before it goes out; a caught line is
+    -- replaced by reply_filter_message ('' = 'Filtered.'). reply_filters is
+    -- a JSON list of {id, name, question, reference, active}. Text chat and
+    -- pipeline voice setups only. Opt-in.
+    reply_filter_enabled INTEGER NOT NULL DEFAULT 0,
+    reply_filter_message TEXT NOT NULL DEFAULT '',
+    reply_filters TEXT NOT NULL DEFAULT '[]',
     -- Tool cooldowns (tool_cooldowns.py): a JSON object {tool name: seconds
     -- before the companion can call it again}. Empty = none.
     tool_cooldowns TEXT NOT NULL DEFAULT '{}',
@@ -975,6 +990,11 @@ CREATE TABLE IF NOT EXISTS messages (
     -- history, so this is display only: never replayed to a brain, never
     -- exported.
     grounding_json TEXT,
+    -- On an assistant row the reply filter cut lines from: a JSON list of
+    -- {text, filters} - each line as written and the names of the filters
+    -- that caught it (server/reply_filter.py). Display only, for the user's
+    -- transcript: never replayed to a brain.
+    filtered_json TEXT,
     created_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages (session_id, sequence, id);
@@ -1833,6 +1853,14 @@ MIGRATIONS = (
     # A simulated chat's own brain for its viewers (see the chat_sims schema
     # comment).
     "ALTER TABLE chat_sims ADD COLUMN brain TEXT NOT NULL DEFAULT ''",
+    # Reply filter — see the agents and messages schema comments.
+    "ALTER TABLE agents ADD COLUMN reply_filter_enabled INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE agents ADD COLUMN reply_filter_message TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE agents ADD COLUMN reply_filters TEXT NOT NULL DEFAULT '[]'",
+    "ALTER TABLE messages ADD COLUMN filtered_json TEXT",
+    # Chat filter — see the config schema comment.
+    "ALTER TABLE config ADD COLUMN live_chat_filter_enabled INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE config ADD COLUMN live_chat_filters TEXT NOT NULL DEFAULT '[]'",
 )
 
 

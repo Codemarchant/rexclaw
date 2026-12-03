@@ -607,6 +607,7 @@ export class AgentConnection {
                         xai_previous_item_id: item.previous_item_id || null,
                         fold: item.fold || null,
                         grounding: item.grounding || null,
+                        filtered: item.filtered || null,
                     });
                 } else if (item.type === "function_call") {
                     const args = item.arguments || "";
@@ -1332,6 +1333,7 @@ export class AgentConnection {
             // Search suggestions of a reply whose line never came (cut off):
             // its final would be skipped as stale from here on anyway.
             this._groundingByResponse?.clear();
+            this._filteredByResponse?.clear();
             console.debug(`[voice:${this.connId}] response started:`, this._currentResponseId);
             // call_id is RESPONSE-scoped per the spec — clear the dedupe sets
             // so turn 2's call_id "0" isn't suppressed by turn 1's.
@@ -1779,6 +1781,16 @@ export class AgentConnection {
         if (msg.type === "rexclaw.grounding") {
             if (msg.response_id && Array.isArray(msg.grounding)) {
                 (this._groundingByResponse ??= new Map()).set(msg.response_id, msg.grounding);
+            }
+            return;
+        }
+        // The reply filter cut sentences from a reply (server/reply_filter.py):
+        // what was cut goes on that reply's row, the same way, for the
+        // transcript's "filtered" marker. The server saves the note that
+        // tells the companion along with it.
+        if (msg.type === "rexclaw.filtered") {
+            if (msg.response_id && Array.isArray(msg.filtered)) {
+                (this._filteredByResponse ??= new Map()).set(msg.response_id, msg.filtered);
             }
             return;
         }
@@ -2519,9 +2531,10 @@ export class AgentConnection {
     /** Append an assistant line + run the relay hook. Shared by the normal
      *  transcript.done path, the response.done recovery net, and the
      *  deferred-order flush below. */
-    _appendAssistantFinal(text, grounding = null) {
+    _appendAssistantFinal(text, grounding = null, filtered = null) {
         this._assistantFinalAppended = true;
-        this._appendMessage({ role: "assistant", content: text, ...(grounding ? { grounding } : {}) });
+        this._appendMessage({ role: "assistant", content: text, ...(grounding ? { grounding } : {}),
+                              ...(filtered ? { filtered } : {}) });
         // Manager hook: relay to other call legs + run the turn director
         // (agent-to-agent flow). No-op in a solo call.
         try { this.manager.onAgentFinalTranscript(this, text); } catch (e) {
@@ -2535,13 +2548,16 @@ export class AgentConnection {
      *  reply. A timeout releases the hold — worst case the order is off,
      *  but nothing is ever lost. `responseId`: the reply the line belongs
      *  to, whose search suggestions (rexclaw.grounding) go on its row —
-     *  taken now, so a held line keeps its own. */
+     *  taken now, so a held line keeps its own. The reply filter's cut
+     *  lines (rexclaw.filtered) travel the same way. */
     _deferOrAppendAssistantFinal(text, responseId = null) {
         const grounding = (responseId && this._groundingByResponse?.get(responseId)) || null;
         if (grounding) this._groundingByResponse.delete(responseId);
+        const filtered = (responseId && this._filteredByResponse?.get(responseId)) || null;
+        if (filtered) this._filteredByResponse.delete(responseId);
         const since = this._awaitingUserTranscript;
         if (since && (Date.now() - since) < AWAIT_USER_TRANSCRIPT_MS) {
-            (this._deferredAssistantFinals ??= []).push({ text, grounding });
+            (this._deferredAssistantFinals ??= []).push({ text, grounding, filtered });
             this._assistantFinalAppended = true; // claimed — the recovery net must not double-append
             if (!this._deferredFinalsTimer) {
                 this._deferredFinalsTimer = setTimeout(() => {
@@ -2553,7 +2569,7 @@ export class AgentConnection {
             }
             return;
         }
-        this._appendAssistantFinal(text, grounding);
+        this._appendAssistantFinal(text, grounding, filtered);
     }
 
     _flushDeferredAssistantFinals() {
@@ -2564,7 +2580,7 @@ export class AgentConnection {
         const held = this._deferredAssistantFinals;
         if (!held?.length) return;
         this._deferredAssistantFinals = [];
-        for (const { text, grounding } of held) this._appendAssistantFinal(text, grounding);
+        for (const { text, grounding, filtered } of held) this._appendAssistantFinal(text, grounding, filtered);
     }
 
     _appendMessage(msg) {

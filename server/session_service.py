@@ -16,7 +16,7 @@ import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from . import xai_client, affection_tools, browser_tools, call_music, coach, companion_texting, delegate_tools, face_director, games, gesture_director, idle_events, imagine_tools, jev, local_mcp, local_tools, look_tools, lore_tools, memory_tools, minecraft_tools, motion_library, neural_motion, openclaw_tools, plugins,song_tools, sound_effects, store, text_to_vrma, tool_cooldowns, turn_director, voicemail_tools, xai_oauth
+from . import xai_client, affection_tools, browser_tools, call_music, coach, companion_texting, delegate_tools, face_director, games, gesture_director, idle_events, imagine_tools, jev, local_mcp, local_tools, look_tools, lore_tools, memory_tools, minecraft_tools, motion_library, neural_motion, openclaw_tools, plugins, reply_filter, song_tools, sound_effects, store, text_to_vrma, tool_cooldowns, turn_director, voicemail_tools, xai_oauth
 from .db import FILES_DIR, get_config, utcnow, parse_dt
 from .errors import UserError, ValidationError
 from .pipeline import session as pipeline_session, setups as voice_setups
@@ -1908,11 +1908,12 @@ def _transcript_rows(con, session, limit=None):
         " AND NOT (role = 'system' AND content LIKE ?)"
         " AND NOT (role = 'system' AND content LIKE ?)"
         " AND NOT (role = 'system' AND content LIKE ?)"
+        " AND NOT (role = 'system' AND content LIKE ?)"
     )
     # Live memory notes: the current header, and the one older rows carry.
     shown_params = (heartbeat.CONTEXT_PREFIX + '%', RESUME_NOTE_PREFIX + '%',
                     AFFECTION_NOTE_PREFIX + '%', idle_events.NOTE_PREFIX + '%',
-                    coach.NOTE_PREFIX + '%',
+                    coach.NOTE_PREFIX + '%', reply_filter.NOTE_PREFIX + '%',
                     '[System] (Automatic memory recall %', '[System] (live memory %')
     if limit and limit > 0:
         recent = con.execute(
@@ -1960,6 +1961,8 @@ def _build_transcript_history(con, session, limit=None):
                 'content': [{'type': 'text', 'text': m['content'] or ''}],
                 # Google Search suggestions shown with it (display only).
                 'grounding': store.grounding_of(m),
+                # Lines the reply filter cut from it (display only).
+                'filtered': reply_filter.cut_of(m),
             }
         elif m['role'] == 'tool_call' and m['xai_call_id']:
             item = {
@@ -2003,6 +2006,7 @@ def append_messages(con, session, messages, total_input_tokens=None, total_outpu
     for m in messages:
         if m.get('role') not in ('user', 'assistant', 'system', 'tool_call', 'tool_result'):
             continue
+        cut = reply_filter.clean_cut(m.get('filtered')) if m['role'] == 'assistant' else None
         store.insert_message(
             con, session['id'],
             sequence=next_seq + created,
@@ -2016,8 +2020,17 @@ def append_messages(con, session, messages, total_input_tokens=None, total_outpu
             xai_call_id=m.get('xai_call_id'),
             xai_previous_item_id=m.get('xai_previous_item_id'),
             grounding=store.clean_grounding(m.get('grounding')) if m['role'] == 'assistant' else None,
+            filtered=cut,
         )
         created += 1
+        if cut:
+            # A call's line the reply filter cut from: the note that tells
+            # the companion, right after it, as the pipeline already put it
+            # in the live call (reply_filter.note).
+            store.insert_message(con, session['id'], sequence=next_seq + created, role='system',
+                                 content=reply_filter.note(cut, reply_filter.message(
+                                     store.get_agent(con, session['agent_id']))))
+            created += 1
 
     token_updates = {}
     if total_input_tokens is not None and total_input_tokens > (session['total_input_tokens'] or 0):
@@ -3518,6 +3531,21 @@ def _mark_chain_tail(con, session):
                          chain_tail_sequence=row['sequence'] if row else 0)
 
 
+def _unsent_filter_notes(con, session):
+    """The reply filter's notes saved since the chain's last response, as
+    input items. A reply that was caught and called tools too is followed by
+    a leg that sends only the tools' outputs, and whose tail mark then covers
+    the note: it goes along with them."""
+    tail = store.get_session(con, session['id'])['chain_tail_sequence'] or 0
+    if not tail:
+        return []
+    rows = con.execute(
+        "SELECT * FROM messages WHERE session_id = ? AND is_summarized_into IS NULL AND sequence > ?"
+        " AND role = 'system' AND content LIKE ? ORDER BY sequence ASC, id ASC",
+        (session['id'], tail, reply_filter.NOTE_PREFIX + '%')).fetchall()
+    return _text_input_items_from_rows(con, session, rows) if rows else []
+
+
 def _agent_thumbnail_url(con, agent):
     """Picture beside the companion's chat bubbles: the avatar's portrait
     (portrait system), else the legacy per-companion chat thumbnail upload,
@@ -3622,6 +3650,8 @@ def start_text_session(con, *, agent, resume_session=None):
                 'attachments': attachments,
                 # Google Search suggestions shown with a reply.
                 'grounding': store.grounding_of(m),
+                # Lines the reply filter cut from it.
+                'filtered': reply_filter.cut_of(m),
                 # Display grouping for rows a silent heartbeat or an
                 # incoming companion text wrote.
                 'fold': heartbeat.transcript_tag(con, m, hb_cache),
@@ -3688,7 +3718,7 @@ def start_text_session(con, *, agent, resume_session=None):
 
 def _persist_text_message(con, session, *, role, content='', tool_name=None,
                           tool_arguments_json=None, tool_result_json=None,
-                          xai_call_id=None, attachments=None, grounding=None):
+                          xai_call_id=None, attachments=None, grounding=None, filtered=None):
     """Append one row to a text session, continuing the sequence high water."""
     msg_id = store.insert_message(
         con, session['id'],
@@ -3699,6 +3729,7 @@ def _persist_text_message(con, session, *, role, content='', tool_name=None,
         tool_result_json=tool_result_json,
         xai_call_id=xai_call_id,
         grounding=grounding,
+        filtered=filtered,
     )
     for a in (attachments or []):
         if not a.get('xai_file_id'):
@@ -3923,6 +3954,10 @@ def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
     # Asked for before anything is written: the first use starts the server,
     # which can take a while, and the write lock must not be held meanwhile.
     local_mcp_tools = [] if minimal_tools else local_mcp.tools_for(con, agent['id'], 'text')
+    # The reply filter (reply_filter.py) reads each reply before it is
+    # saved. Not a delegated task's: that goes back to the companion as a
+    # tool result, not out to anyone.
+    filters = [] if session['origin'] == 'delegated' else reply_filter.active_filters(agent, config)
 
     # Persist the user message + attachments on the FIRST leg only.
     user_msg_id = None
@@ -4065,6 +4100,9 @@ def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
     # a browser round trip too (sessions.pending_grounding_json).
     accumulated_grounding = []
     pending_grounding = []
+    # Replies the reply filter cut this turn ({text, filters}), for the
+    # transcript to show with the reply.
+    accumulated_filtered = []
     if tool_results is not None and session['pending_grounding_json']:
         pending_grounding = store.clean_grounding(json.loads(session['pending_grounding_json'])) or []
         store.update_session(con, session['id'], pending_grounding_json=None)
@@ -4113,6 +4151,11 @@ def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
         if pending_outputs:
             input_items.extend(pending_outputs)
             pending_outputs = []
+        if chain_alive and (not is_first_leg or tool_results is not None):
+            # A leg that answers tool calls: the note on a reply the filter
+            # caught goes with their outputs (the first leg of a turn gets
+            # it with the interim rows above).
+            input_items.extend(_unsent_filter_notes(con, session))
         if is_first_leg and user_text is not None:
             content = [{'type': 'input_text', 'text': user_text or ''}]
             library_refs = []
@@ -4393,12 +4436,25 @@ def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
                 })
 
         assistant_text = ''.join(assistant_text_chunks).strip()
+        cut = None
+        if assistant_text and filters:
+            # The decision model's round trip: what this leg has written so
+            # far is committed first, so the write lock isn't held over it.
+            con.commit()
+            caught, ticks = reply_filter.check(
+                config, filters, line=assistant_text,
+                conversation=reply_filter.window(con, session, agent['name'] or ''))
+            store.accrue_usd_ticks(con, ticks)
+            if caught:
+                cut = [{'text': assistant_text, 'filters': caught}]
+                assistant_text = reply_filter.message(agent)
+                accumulated_filtered.extend(cut)
         made = _save_brain_files(con, session, agent, brain, made_files) if made_files else []
         if assistant_text or made:
             # Files ride on the reply that made them, like a user's upload
             # on their message (an empty reply still carries them).
             _persist_text_message(con, session, role='assistant', content=assistant_text, attachments=made,
-                                  grounding=pending_grounding or None)
+                                  grounding=pending_grounding or None, filtered=cut)
             accumulated_files.extend(made)
             accumulated_grounding.extend(pending_grounding)
             pending_grounding = []
@@ -4420,6 +4476,13 @@ def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
         # covers them (their outputs aren't in-chain until actually fed back).
         if response_id:
             _mark_chain_tail(con, session)
+        if cut:
+            # The note that tells the companion, after the tail: xAI's
+            # stored chain holds the reply as written, so the next request
+            # carries the note on top of it (_unsent_filter_notes when that
+            # is this turn's next leg).
+            _persist_text_message(con, session, role='system',
+                                  content=reply_filter.note(cut, reply_filter.message(agent)))
 
         accumulated_mcp_results_echo.extend(mcp_results_echo)
 
@@ -4435,6 +4498,7 @@ def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
                 'mcp_results': accumulated_mcp_results_echo,
                 'files': accumulated_files,
                 'grounding': accumulated_grounding,
+                'filtered': accumulated_filtered,
                 'native_results': accumulated_native_echo,
                 'incomplete_reason': incomplete_reason,
                 'usage': usage,
@@ -4607,6 +4671,7 @@ def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
                 'mcp_results': accumulated_mcp_results_echo,
                 'files': accumulated_files,
                 'grounding': accumulated_grounding,
+                'filtered': accumulated_filtered,
                 'native_results': accumulated_native_echo,
                 'usage': usage,
                 'context_tokens': context_tokens,
@@ -4628,6 +4693,7 @@ def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
         'mcp_results': accumulated_mcp_results_echo,
         'files': accumulated_files,
         'grounding': accumulated_grounding,
+        'filtered': accumulated_filtered,
         'native_results': accumulated_native_echo,
         'incomplete_reason': 'tool_loop_cap',
         'usage': {},

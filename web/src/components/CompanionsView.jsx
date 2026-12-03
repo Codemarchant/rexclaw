@@ -11,6 +11,7 @@ import Portrait from "./Portrait.jsx";
 import LoreStoriesPanel from "./LoreStoriesPanel.jsx";
 import HeartbeatsPanel from "./HeartbeatsPanel.jsx";
 import CoachSection from "./CoachSection.jsx";
+import ReplyFilterSection from "./ReplyFilterSection.jsx";
 import ToolCooldownsDialog from "./ToolCooldownsDialog.jsx";
 import CharacterSettingsDialog from "./CharacterSettingsDialog.jsx";
 import Pager, { usePager } from "./Pager.jsx";
@@ -362,6 +363,9 @@ export default function CompanionsView({ active }) {
             coach_moments: "[]",
             coach_tools: "[]",
             coach_gap: 0,
+            reply_filter_enabled: 0,
+            reply_filter_message: "",
+            reply_filters: "[]",
             core_memory_cap: 100,
         });
     };
@@ -1297,6 +1301,7 @@ function AgentEditorFields({ editingAgent, setEditingAgent, avatars, voiceSetups
             </section>
             <CoachSection editingAgent={editingAgent} setEditingAgent={setEditingAgent} idScope={idScope}
                           registerEditor={regCoach} voiceSetups={voiceSetups} />
+            <ReplyFilterSection editingAgent={editingAgent} setEditingAgent={setEditingAgent} idScope={idScope} />
             <section>
                 {editingAgent.id != null ? (
                     <McpConnections agentId={editingAgent.id} registerEditor={regMcp} />

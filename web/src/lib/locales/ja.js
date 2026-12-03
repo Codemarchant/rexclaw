@@ -2906,6 +2906,34 @@ export const JA = {
   "e.g. 'Find an opening to bring up the fishing trip again.'": "例：「Find an opening to bring up the fishing trip again.」",
   "The open coach rule is missing its question or what to ask the coach for — finish it or cancel it, then save again.":
     "開いているコーチのルールに、質問またはコーチへの依頼内容がありません。入力するかキャンセルしてから、もう一度保存してください。",
+  // Reply filter (companion editor, transcript)
+  "Reply filter": "返答フィルター",
+  "The decision model (Settings → Decision model) reads each thing this companion is about to say and answers the yes/no questions below. A line any of them answers yes to is replaced by the filtered message: spoken in their voice on a call, written in its place in text chat. The companion is told their line was filtered, and the transcript keeps what was cut behind a marker. On a call each sentence is checked while its speech is made; in text chat, each reply as a whole. Works in text chat and on voice setups with a separate brain and voice - a speech-to-speech voice (Grok Realtime and the other realtime models) can't be filtered, as its words and audio arrive together. If the decision model doesn't answer, the line is replaced too: a line that could not be checked is not let through.":
+    "判断モデル（設定 → 判断モデル）が、このコンパニオンがこれから言うことを読み、下の「はい／いいえ」の質問に答えます。どれかに「はい」と答えた発言は、フィルター時のメッセージに置き換えられます。通話ではコンパニオンの声で読み上げられ、テキストチャットではその場所に表示されます。コンパニオンには発言がフィルターされたことが伝えられ、カットされた内容はトランスクリプトのマーカーの中に残ります。通話では各文を音声の生成中にチェックし、テキストチャットでは返答全体をチェックします。テキストチャットと、頭脳と声が別になっている音声設定で使えます。音声から音声へのモデル（Grok Realtime などのリアルタイムモデル）は、言葉と音声が同時に届くためフィルターできません。判断モデルが応答しない場合も、その発言は置き換えられます。チェックできなかった発言は通しません。",
+  "could not be checked": "チェックできませんでした",
+  "Filter this companion's replies": "このコンパニオンの返答をフィルターする",
+  "Filtered message": "フィルター時のメッセージ",
+  "What a caught line becomes. Empty = 'Filtered.'": "引っかかった発言の代わりに出す言葉です。空欄 = 「Filtered.」",
+  "Filters": "フィルター",
+  "Adds the starter filters that are not in the list yet.": "まだリストにない初期フィルターを追加します。",
+  "Add the starter filters": "初期フィルターを追加",
+  "Add filter": "フィルターを追加",
+  "A yes/no question about the line, e.g. 'Is it sexually explicit?'. Narrow questions work better than one broad one. To judge against a longer text - a platform's rules, say - paste it as the filter's reference text and ask e.g. 'Does it break any of the rules in the reference text?'. All filters go in one request per line.":
+    "発言についての「はい／いいえ」の質問です。例：「Is it sexually explicit?」。広い質問1つより、狭い質問をいくつか並べるほうがうまくいきます。長い文章（配信プラットフォームの規約など）に照らして判断するには、それをフィルターの参考テキストに貼り付けて、例えば「Does it break any of the rules in the reference text?」と尋ねてください。すべてのフィルターは発言ごとに1回のリクエストにまとめられます。",
+  "No filters yet.": "フィルターはまだありません。",
+  "Name, e.g. Hate": "名前（例：Hate）",
+  "e.g. 'Is it sexually explicit?'": "例：「Is it sexually explicit?」",
+  "Reference text (optional)": "参考テキスト（任意）",
+  "Reference text (%s characters)": "参考テキスト（%s 文字）",
+  "e.g. a platform's community guidelines, pasted in": "例：配信プラットフォームのコミュニティガイドラインを貼り付け",
+  "Show what the reply filter cut": "返答フィルターがカットした内容を表示",
+  "Filter chat before companions read it": "コンパニオンが読む前にチャットをフィルターする",
+  "When a companion reads chat, the decision model (Settings → Decision model) answers the yes/no questions below about each message and the viewer's name, and a message any of them answers yes to is dropped before the companion sees it. A message the decision model can't check is dropped too, with a warning in the call. Works with every voice, Grok Realtime included - unlike a companion's reply filter. Twitch's AutoMod and YouTube's held messages still apply first: chat they hold back never arrives here.":
+    "コンパニオンがチャットを読むとき、判断モデル（設定 → 判断モデル）が各メッセージと視聴者の名前について下の「はい／いいえ」の質問に答え、どれかに「はい」と答えたメッセージはコンパニオンが見る前に取り除かれます。判断モデルがチェックできなかったメッセージも取り除かれ、通話中に警告が表示されます。コンパニオンの返答フィルターと違い、Grok Realtime を含むすべての音声で使えます。Twitch の AutoMod や YouTube の保留メッセージが先に適用されるため、それらが保留したチャットはここには届きません。",
+  "A yes/no question about a viewer's message and their name, e.g. 'Does the message or the name use a slur?'. Narrow questions work better than one broad one. Each message read is checked on its own, all at once, so a read takes about as long as one check.":
+    "視聴者のメッセージと名前についての「はい／いいえ」の質問です。例：「Does the message or the name use a slur?」。広い質問1つより、狭い質問をいくつか並べるほうがうまくいきます。読み取る各メッセージは個別に、同時にチェックされるので、読み取りにかかる時間はチェック1回分ほどです。",
+  "1 line filtered": "1行フィルター済み",
+  "%s lines filtered": "%s 行フィルター済み",
   "How many of the newest unread chat messages to add. Each read catches up: older unread chat is skipped, the way a streamer glances at chat, and no message is read twice.":
     "添える最新の未読チャットメッセージの数です。読むたびに追いつくので、それより古い未読チャットは配信者がチャットをちらっと見るときのように飛ばされ、同じメッセージが二度読まれることはありません。",
   "Latest messages to read": "読む最新メッセージ数",

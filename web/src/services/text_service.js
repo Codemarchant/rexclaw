@@ -129,6 +129,7 @@ class TextService {
                 is_summary_rollup: !!m.is_summary_rollup,
                 attachments: m.attachments || [],
                 grounding: m.grounding || null,
+                filtered: m.filtered || null,
                 // Rows a silent heartbeat or an incoming companion text
                 // wrote — the transcript folds them into one accordion
                 // when the owning setting asks for it.
@@ -383,6 +384,8 @@ class TextService {
                     attachments: files,
                     // Google Search suggestions (a Gemini brain).
                     grounding: current.grounding?.length ? current.grounding : null,
+                    // What the reply filter cut from it.
+                    filtered: current.filtered?.length ? current.filtered : null,
                     sequence: this._nextSeq(),
                     incomplete_reason: current.incomplete_reason || null,
                     // Searches cut at the cap; the reply was written without them.

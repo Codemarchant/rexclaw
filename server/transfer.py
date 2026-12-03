@@ -46,7 +46,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import avatar_packs, idle_events, languages, lore_tools, memory_tools, portraits
+from . import avatar_packs, idle_events, languages, lore_tools, memory_tools, portraits, reply_filter
 from .db import ASSETS_DIR, FILES_DIR, utcnow
 from .errors import UserError
 from .pipeline import engines as pipeline_engines, setups as voice_setups
@@ -513,6 +513,7 @@ def sessions_payload_for_agent(con, agent_id):
                     "tool_arguments_json": m["tool_arguments_json"],
                     "tool_result_json": m["tool_result_json"],
                     "is_summary_rollup": m["is_summary_rollup"],
+                    "filtered": reply_filter.cut_of(m),
                     "summarized_into": msg_idx.get(m["is_summarized_into"]),
                     "created_at": m["created_at"],
                 }
@@ -561,13 +562,15 @@ def import_sessions(con, sessions, agent_id):
             cur2 = con.execute(
                 "INSERT INTO messages (session_id, sequence, role, content, speaker,"
                 " tool_name, tool_arguments_json, tool_result_json, is_summary_rollup,"
-                " created_at)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " filtered_json, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     new_ids[-1], int(m.get("sequence") or j), str(m.get("role") or "user"),
                     _text(m.get("content")), _text(m.get("speaker")), _text(m.get("tool_name")),
                     _text(m.get("tool_arguments_json")), _text(m.get("tool_result_json")),
-                    int(bool(m.get("is_summary_rollup"))), _text(m.get("created_at")),
+                    int(bool(m.get("is_summary_rollup"))),
+                    json.dumps(cut, ensure_ascii=False) if (cut := reply_filter.clean_cut(m.get("filtered"))) else None,
+                    _text(m.get("created_at")),
                 ),
             )
             msg_ids.append(cur2.lastrowid)

@@ -16,6 +16,7 @@ import VoiceLabSettings from "./VoiceLabSettings.jsx";
 import DecisionLocalSettings from "./DecisionLocalSettings.jsx";
 import VoiceSetupsSettings from "./VoiceSetupsSettings.jsx";
 import ChatSimSettings from "./ChatSimSettings.jsx";
+import { FilterList, parseFilters, STARTER_CHAT_FILTERS } from "./ReplyFilterSection.jsx";
 import ExtensionsSettings from "./ExtensionsSettings.jsx";
 import GrokSignIn from "./GrokSignIn.jsx";
 
@@ -1579,6 +1580,29 @@ export default function SettingsView({ active }) {
                                    onChange={(ev) => setField("live_chat_blocked_words", ev.target.value)} />
                         </div>
                     </div>
+                    <span className="rx_check" style={{ marginTop: "0.5rem" }}>
+                        <input id="cfg-live_chat_filter_enabled" type="checkbox"
+                               checked={!!config.live_chat_filter_enabled}
+                               onChange={(ev) => {
+                                   const on = ev.target.checked ? 1 : 0;
+                                   setField("live_chat_filter_enabled", on);
+                                   // First switch-on with an empty list seeds
+                                   // the starter filters; an existing list is kept.
+                                   if (on && !parseFilters(config.live_chat_filters).length) {
+                                       setField("live_chat_filters", JSON.stringify(STARTER_CHAT_FILTERS));
+                                   }
+                               }} />
+                        <label htmlFor="cfg-live_chat_filter_enabled"
+                               title={_t("When a companion reads chat, the decision model (Settings → Decision model) answers the yes/no questions below about each message and the viewer's name, and a message any of them answers yes to is dropped before the companion sees it. A message the decision model can't check is dropped too, with a warning in the call. Works with every voice, Grok Realtime included - unlike a companion's reply filter. Twitch's AutoMod and YouTube's held messages still apply first: chat they hold back never arrives here.")}>
+                            {_t("Filter chat before companions read it")}
+                        </label>
+                    </span>
+                    {!!config.live_chat_filter_enabled && (
+                        <FilterList filters={parseFilters(config.live_chat_filters)}
+                                    setFilters={(next) => setField("live_chat_filters", JSON.stringify(next))}
+                                    starters={STARTER_CHAT_FILTERS}
+                                    help={_t("A yes/no question about a viewer's message and their name, e.g. 'Does the message or the name use a slur?'. Narrow questions work better than one broad one. Each message read is checked on its own, all at once, so a read takes about as long as one check.")} />
+                    )}
                     <ChatSimSettings active={active} />
                 </section>
 

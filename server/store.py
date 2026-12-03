@@ -484,18 +484,19 @@ def insert_message(con, session_id, *, sequence=None, role, content='',
                    speaker=None,
                    tool_name=None, tool_arguments_json=None, tool_result_json=None,
                    xai_item_id=None, xai_call_id=None, xai_previous_item_id=None,
-                   is_summary_rollup=0, grounding=None):
+                   is_summary_rollup=0, grounding=None, filtered=None):
     if sequence is None:
         sequence = next_sequence(con, session_id)
     cur = con.execute(
         """INSERT INTO messages (session_id, sequence, role, content, speaker, tool_name,
                tool_arguments_json, tool_result_json, xai_item_id, xai_call_id,
-               xai_previous_item_id, is_summary_rollup, grounding_json, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+               xai_previous_item_id, is_summary_rollup, grounding_json, filtered_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (session_id, sequence, role, content or '', speaker or None, tool_name,
          tool_arguments_json, tool_result_json, xai_item_id, xai_call_id,
          xai_previous_item_id, int(bool(is_summary_rollup)),
-         json.dumps(grounding, ensure_ascii=False) if grounding else None, utcnow()),
+         json.dumps(grounding, ensure_ascii=False) if grounding else None,
+         json.dumps(filtered, ensure_ascii=False) if filtered else None, utcnow()),
     )
     return cur.lastrowid
 

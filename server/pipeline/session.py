@@ -22,6 +22,7 @@ Beyond parity, two things a speech-to-speech session doesn't do:
     stop them (LiveKit's minimum interruption duration).
 """
 import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -31,6 +32,7 @@ import uuid
 
 import numpy as np
 
+from .. import jev, reply_filter
 from . import setups, smart_turn
 from .audio import VAD_RATE, Resampler, TurnDetector, float_to_pcm16_b64, pcm16_b64_to_float
 from .llm import LlmError
@@ -150,6 +152,14 @@ class _Response:
         self.started = False       # response.created sent
         self.finished = False      # response.done sent
         self.grounding = []        # Google Search suggestions (HTML) to show with the reply
+        self.filtered = []         # [(_Spoken, {text, filters})]: sentences the reply filter cut
+        self.filter_note = None    # the item that tells the companion of them (_finish_response)
+
+
+def _cut_heard(resp, at):
+    """The sentences the reply filter cut from a reply, of those whose
+    filtered message had started playing by time `at`."""
+    return [c for seg, c in resp.filtered if seg.intervals and seg.intervals[0][0] <= at]
 
 
 def _same_words(a, b):
@@ -173,6 +183,10 @@ class _Speculation:
         self._queue = asyncio.Queue()
         items = list(session.items) + [{'type': 'message', 'role': 'user',
                                         'content': [{'type': 'input_audio', 'transcript': text}]}]
+        if session._filter_note:
+            # The reply filter's note on the last reply, where the reply
+            # that takes this over puts it (_run_response).
+            items.append(session._filter_note)
         self.task = session._spawn(self._pull(session.llm.stream(
             instructions=session.instructions, items=items, tools=session.tools,
             conversation_key=f'rexclaw-voice:{session.session_id}')))
@@ -202,11 +216,23 @@ class _Speculation:
 
 class PipelineSession:
 
-    def __init__(self, ws, *, session_id, config, setup, on_request=None):
+    def __init__(self, ws, *, session_id, config, setup, on_request=None, filters=(),
+                 filter_message=reply_filter.DEFAULT_MESSAGE):
         self.ws = ws
         self.on_request = on_request   # (tokens, full): a reply's request size, recorded
         self.session_id = session_id
         self.config = config
+        # The companion's reply filter (reply_filter.py): every sentence is
+        # checked before it plays; a caught one says filter_message instead,
+        # whose speech is made once per voice (_filtered_audio).
+        self.filters = list(filters)
+        self.filter_message = filter_message
+        self._filtered_audio = {}
+        self._filter_note = None    # the last reply's note item, for the brain's next request
+        # The local decision model answers one request at a time and drops
+        # one still queued when its caller's wait runs out (jev.ask): its
+        # checks go one after another.
+        self._filter_turn = asyncio.Lock() if jev.provider(config) == 'local' else contextlib.nullcontext()
         self.turn_cfg = setup.turn
         self.stt, self.llm, self.tts = setup.build(config)
         self.items = []
@@ -821,6 +847,7 @@ class PipelineSession:
             await self._cancel_response(at)
         if last is not None:
             self._truncate(last, at)
+            self._trim_filter_note(last, at)
         self._playhead = min(self._playhead, at)
 
     async def _cancel_response(self, at):
@@ -854,6 +881,24 @@ class PipelineSession:
             self.items.remove(resp.message)
         return heard
 
+    def _trim_filter_note(self, resp, at):
+        """A finished reply cut off at `at`, while its audio still played:
+        a sentence the reply filter cut that had not come up yet was never
+        replaced out loud, so the companion's note stops counting it."""
+        note = resp.filter_note
+        if note is None:
+            return
+        # (One already cut off stops at that cut: nothing after it played.)
+        cut = _cut_heard(resp, at if resp.cancel_at is None else min(at, resp.cancel_at))
+        if cut:
+            note['content'] = [{'type': 'input_text', 'text': reply_filter.note(cut, self.filter_message)}]
+            return
+        resp.filter_note = None
+        if self._filter_note is note:
+            self._filter_note = None
+        elif note in self.items:
+            self.items.remove(note)
+
     async def _measure(self, resp):
         """Record the reply's request size — before response.done, so the
         browser's transcript save for this reply already hears a summary
@@ -881,6 +926,33 @@ class PipelineSession:
                 break
         return []
 
+    async def _filter_check(self, line, reply_so_far):
+        """Names of the reply filters that catch `line` (reply_filter.check),
+        [] when none does. A check that fails catches it too."""
+        try:
+            async with self._filter_turn:
+                caught, ticks = await asyncio.to_thread(
+                    reply_filter.check, self.config, self.filters, line=line, reply_so_far=reply_so_far,
+                    conversation=self._recent_lines())
+        except Exception as e:
+            _logger.warning('voice pipeline: reply filter failed, line held back: %s', e)
+            return [reply_filter.UNCHECKED]
+        if ticks:
+            self._spawn(asyncio.to_thread(reply_filter.record_spend, ticks))
+        return caught
+
+    def _recent_lines(self):
+        """The last lines of the call, for the reply filter's questions."""
+        lines = []
+        for item in self.items:
+            if item.get('type') != 'message' or item.get('role') not in ('user', 'assistant'):
+                continue
+            text = ' '.join(c.get('transcript') or c.get('text') or '' for c in item.get('content') or []).strip()
+            if text:
+                who = 'Companion' if item['role'] == 'assistant' else 'User'
+                lines.append(f'{who}: {text[:reply_filter.LINE_MAX]}')
+        return lines[-reply_filter.WINDOW_LINES:]
+
     async def _run_response(self, resp):
         resp.started = True
         resp.grounding = self._owed_grounding()
@@ -890,6 +962,14 @@ class PipelineSession:
         committed_at, self._committed_at = self._committed_at, None
         t0 = time.perf_counter()
         speech = _SentenceSpeech(self, resp)
+        if self._filter_note:
+            # The reply filter cut from the last reply (_finish_response):
+            # the companion is told before they next answer - here rather
+            # than right after that reply, where it could fall between a
+            # tool call and its result. The browser saves the same note with
+            # the reply's row (session_service.append_messages).
+            self.items.append(self._filter_note)
+            self._filter_note = None
         snapshot = list(self.items)
         think = ThinkFilter()
         cues = CueFilter(self._cue_tools)
@@ -1094,11 +1174,22 @@ class PipelineSession:
             if resp.status == 'completed' and any(o.get('type') == 'function_call' for o in resp.output):
                 self._grounding_owed = grounding
             grounding = []
+        # Sentences the reply filter cut, of those that started playing: they
+        # go out with the line, like the search suggestions, for the browser
+        # to keep on its row, and the companion hears of them in a note.
+        # A reply that finished and is cut off later, its audio still
+        # playing, has its note trimmed then (_trim_filter_note).
+        cut = _cut_heard(resp, (resp.cancel_at or time.monotonic()) if resp.status == 'cancelled' else float('inf'))
         if resp.message is not None:
             resp.message['status'] = 'completed' if resp.status == 'completed' else 'incomplete'
             if transcript:
                 if grounding:
                     self.emit({'type': 'rexclaw.grounding', 'response_id': resp.id, 'grounding': grounding})
+                if cut:
+                    self.emit({'type': 'rexclaw.filtered', 'response_id': resp.id, 'filtered': cut})
+                    resp.filter_note = self._filter_note = {
+                        'id': _id('item'), 'type': 'message', 'role': 'system',
+                        'content': [{'type': 'input_text', 'text': reply_filter.note(cut, self.filter_message)}]}
                 # An interrupted reply reports what was heard — the browser
                 # saves that line, so the transcript matches the context.
                 self.emit({'type': 'response.output_audio_transcript.done', 'response_id': resp.id,
@@ -1162,6 +1253,7 @@ class _SentenceSpeech:
         self.slots = asyncio.Semaphore(self.LOOKAHEAD)
         self.jobs = []
         self.voiced_raw = ''
+        self.written_so_far = ''        # the reply's sentences as written, for the reply filter
         self.first_audio_at = None
         self.emitter = asyncio.create_task(self._emit_in_order())
 
@@ -1179,7 +1271,48 @@ class _SentenceSpeech:
     def _say(self, sentence):
         out = asyncio.Queue()
         self.jobs.append(asyncio.create_task(self._synth(sentence, out)))
-        self.queue.put_nowait(('say', (sentence, out)))
+        self.queue.put_nowait(('say', (sentence, out, self._check(sentence))))
+
+    def _check(self, sentence):
+        """The reply filter's verdict on a sentence, asked while its speech
+        is made: a task giving the names of the filters that caught it, or
+        None with no filters (or nothing written)."""
+        written = (sentence.written or str(sentence)).strip()
+        if not self.s.filters or not written:
+            return None
+        so_far, self.written_so_far = self.written_so_far, self.written_so_far + written + ' '
+        task = asyncio.create_task(self.s._filter_check(written, so_far.strip()))
+        self.jobs.append(task)
+        return task
+
+    def _replacement(self):
+        """The filtered message's speech, in place of a caught sentence's:
+        made once per voice, speed and rate and replayed after that. Not
+        one of the sentences' slots: it would wait there behind every
+        sentence already written after the caught one."""
+        out = asyncio.Queue()
+        key = (self.s.voice, self.s.speed, self.s.rate)
+        cached = self.s._filtered_audio.get(key)
+        if cached is not None:
+            for chunk in cached:
+                out.put_nowait(chunk)
+            out.put_nowait(None)
+            return out
+
+        async def make():
+            chunks = []
+            try:
+                async for samples, rate in self.s.tts.synthesize(
+                        self.s.filter_message, voice=self.s.voice, speed=self.s.speed, rate=self.s.rate):
+                    chunks.append((samples, rate))
+                    await out.put((samples, rate))
+                self.s._filtered_audio[key] = chunks
+            except Exception as e:
+                await out.put(e)
+            finally:
+                await out.put(None)
+        self.jobs.append(asyncio.create_task(make()))
+        return out
 
     async def _synth(self, sentence, out):
         if not sentence.strip():   # written but nothing to say (a bare link)
@@ -1204,11 +1337,21 @@ class _SentenceSpeech:
             if kind == 'mark':
                 payload()
                 continue
-            sentence, out = payload
+            sentence, out, check = payload
             # The transcript and the brain's context get the sentence as
             # written (links and all); the voice says the filtered one.
             written = sentence.written or str(sentence)
+            caught = await check if check else None
+            cut = None
+            if caught:
+                # The reply filter caught it: its own speech is left
+                # unplayed, and the filtered message is said and written in
+                # its place (_finish_response reports what was cut).
+                cut = {'text': written, 'filters': caught}
+                written, out = self.s.filter_message, self._replacement()
             segment = _Spoken(written + ' ')
+            if cut:
+                self.resp.filtered.append((segment, cut))
             self.resp.spoken.append(segment)
             announced = False
             while True:

@@ -355,6 +355,33 @@ export default function Transcript({
             </div>
         );
     };
+    // Lines the reply filter cut from a reply (server/reply_filter.py): a
+    // marker under it that opens onto what was cut and which filters caught
+    // it. The reply itself shows the filtered message, as it went out.
+    const renderFiltered = (msg, key) => {
+        const cut = (Array.isArray(msg.filtered) ? msg.filtered : []).filter((c) => c && typeof c.text === "string");
+        if (!cut.length) return null;
+        const open = !!expanded[`filtered-${key}`];
+        return (
+            <div className="o_voice_msg_filtered">
+                <button type="button" className="btn btn-link p-0" aria-expanded={open ? "true" : "false"}
+                        title={_t("Show what the reply filter cut")} onClick={() => toggleRow(`filtered-${key}`)}>
+                    <i className="fa fa-eye-slash" />{" "}
+                    {cut.length === 1 ? _t("1 line filtered") : _t("%s lines filtered", cut.length)}
+                </button>
+                {open && cut.map((c, ci) => (
+                    <div key={ci} className="o_voice_msg_filtered_line">
+                        {c.text}
+                        {Array.isArray(c.filters) && c.filters.length > 0 && (
+                            <span className="text-muted"> · {c.filters.map((n) => (
+                                // reply_filter.UNCHECKED: the check failed, so the line was held back.
+                                n === "could not be checked" ? _t("could not be checked") : n)).join(", ")}</span>
+                        )}
+                    </div>
+                ))}
+            </div>
+        );
+    };
     const renderAttachments = (msg) => msg.attachments && msg.attachments.length > 0 && (
         <div className="o_voice_msg_attachments">
             {msg.attachments.map((att, attIdx) => {
@@ -557,6 +584,7 @@ export default function Transcript({
                                         <i className="fa fa-warning" /> {_t("search limit")}
                                     </div>
                                 )}
+                                {last && renderFiltered(msg, row.key)}
                                 {last && renderGrounding(msg)}
                                 {last && renderAttachments(msg)}
                             </div>
@@ -580,6 +608,7 @@ export default function Transcript({
                             so three-way exchanges read clearly. */}
                         {!i && <div className="o_voice_msg_role">{fromCompanion ? msg.fold.name : (msg.speaker || msg.role)}</div>}
                         <div className="o_voice_msg_content">{withLinks(chunk)}</div>
+                        {i === chunks.length - 1 && renderFiltered(msg, row.key)}
                         {i === chunks.length - 1 && renderGrounding(msg)}
                         {i === chunks.length - 1 && renderAttachments(msg)}
                     </div>

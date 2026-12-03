@@ -498,6 +498,23 @@
     }
 
     // Google Search suggestions under a Gemini reply.
+    .o_voice_msg_filtered {
+        margin-top: 0.4rem;
+        font-size: 0.7rem;
+        color: #b45309;
+
+        .btn-link {
+            font-size: inherit;
+            color: inherit;
+            text-decoration: none;
+        }
+
+        .o_voice_msg_filtered_line {
+            margin-top: 0.2rem;
+            white-space: pre-wrap;
+        }
+    }
+
     .o_voice_msg_grounding {
         display: flex;
         flex-direction: column;

@@ -12,7 +12,8 @@ and an event takes what it reads, so no message is answered twice.
 Moderation carries over where the platform reports it: a message a Twitch
 moderator deletes, or everything from a user they time out or ban (on
 YouTube: ban - its API no longer reports deletions), leaves the pool before
-a companion can read it.
+a companion can read it. The chat filter (screen) then asks the decision
+model about each message an event takes, and drops what it catches.
 
 Twitch is read anonymously over IRC - no account or token. YouTube goes
 through the Data API's liveChatMessages.list with the user's own key.
@@ -25,8 +26,11 @@ import ssl
 import threading
 import time
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 
 import requests
+
+from . import jev, reply_filter
 
 _logger = logging.getLogger(__name__)
 
@@ -43,6 +47,58 @@ _IDLE_STOP_S = 60
 # A reader that failed (no such channel, stream not live, bad key) is
 # retried no sooner than this - the browser polls every few seconds.
 _RETRY_S = 60
+
+
+# The chat filter's checks in flight at once when an event reads chat: one
+# decision-model request per message. The threads are kept between reads,
+# and with them each one's open connection (jev._session).
+_SCREEN_WORKERS = 8
+_screen_pool = ThreadPoolExecutor(max_workers=_SCREEN_WORKERS, thread_name_prefix='chat-filter')
+_SCREEN_ABOUT = ("About a viewer's message in a live stream's chat, which an AI companion is about to "
+                 "read (`user` is the viewer's name, `text` what they wrote): ")
+
+
+def screen(config, messages):
+    """The chat filter (Settings → Live chat): every filter's question about
+    each message an event took, one decision-model request per message, side
+    by side (one after another with the local model). A message any filter
+    answers yes to is dropped, and so is one whose check failed - chat is
+    plentiful, and an unchecked message is the risk. Returns (kept, error,
+    usd ticks); `error` is a failure's message, for the call's warning."""
+    filters = [f for f in reply_filter.clean_filters(config['live_chat_filters'])
+               if f['active'] and f['question'].strip()]
+    if not config['live_chat_filter_enabled'] or not filters or not messages:
+        return messages, None, 0
+    if not jev.ready(config):
+        return [], 'The chat filter needs a decision model (Settings → Decision model) - chat is held back until one is set up.', 0
+
+    def one(m):
+        state = {'user': m['user'], 'text': m['text']}
+        qs = reply_filter.questions(filters, state, _SCREEN_ABOUT)
+        try:
+            body = jev.ask(config, state, qs)
+            got = jev.answers(body, qs)
+            if any(f['id'] not in got for f in filters):
+                raise RuntimeError('the decision model left a question unanswered')
+        except Exception as e:  # noqa: BLE001 - a failed check drops the message
+            _logger.warning('chat filter: no answer, message from %s dropped: %s', m['user'], e)
+            return False, str(e), 0
+        caught = [f['name'] or f['question'][:60] for f in filters if got[f['id']]['yes'] >= jev.YES]
+        if caught:
+            _logger.info('chat filter: message from %s dropped (%s)', m['user'], ', '.join(caught))
+        return not caught, None, jev.input_ticks(body)
+
+    if jev.provider(config) == 'local':
+        # The local model answers one request at a time and drops what is
+        # still queued when its caller's wait runs out (jev.ask): its checks
+        # go one after another.
+        results = [one(m) for m in messages]
+    else:
+        results = list(_screen_pool.map(one, messages))
+    errors = [err for _, err, _ in results if err]
+    return ([m for m, (keep, _, _) in zip(messages, results) if keep],
+            f'The chat filter could not check {len(errors)} message(s), so they were dropped: {errors[-1]}' if errors else None,
+            sum(ticks for _, _, ticks in results))
 
 
 class _Fatal(Exception):

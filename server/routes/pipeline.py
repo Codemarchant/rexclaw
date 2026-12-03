@@ -10,7 +10,7 @@ import time
 import numpy as np
 from fastapi import APIRouter, Body, Depends, WebSocket
 
-from .. import store
+from .. import reply_filter, store
 from ..db import connect, get_config
 from ..errors import UserError
 from ..pipeline import session as pipeline_session, setups
@@ -44,6 +44,8 @@ async def pipeline_socket(ws: WebSocket):
         config = get_config(con)
         setup = setups.get(con, setup_id)
         summary_row = store.newest_rollup_id(con, session_id)
+        session = store.get_session(con, session_id)
+        agent = store.get_agent(con, session['agent_id']) if session else None
     finally:
         con.close()
     try:
@@ -51,7 +53,9 @@ async def pipeline_socket(ws: WebSocket):
             raise UserError('This voice setup was deleted - start the call again.')
         leg = pipeline_session.PipelineSession(
             ws, session_id=session_id, config=config, setup=setup,
-            on_request=lambda tokens, brain: _record_request(session_id, tokens, brain, summary_row))
+            on_request=lambda tokens, brain: _record_request(session_id, tokens, brain, summary_row),
+            filters=reply_filter.active_filters(agent, config),
+            filter_message=reply_filter.message(agent) if agent else reply_filter.DEFAULT_MESSAGE)
     except Exception as e:
         _logger.exception('voice pipeline: could not start')
         await ws.send_json({'type': 'error', 'error': {'type': 'server_error', 'message': str(e)}})

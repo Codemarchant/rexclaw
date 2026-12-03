@@ -190,6 +190,9 @@ export class IdleEventScheduler {
             : await rpc("/api/live_chat/take", { count: event.chat_messages });
         const state = sim ? this._simChat[sim] : this._chat;
         if (state) state.unread = 0;
+        // The chat filter could not check some messages and dropped them
+        // (server live_chat.screen): no decision model, or no answer.
+        if (res?.filter_error) this._warnOnce("chat_filter", res.filter_error);
         return res?.messages || [];
     }
 

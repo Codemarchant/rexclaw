@@ -19,7 +19,7 @@ from fastapi import APIRouter, Body, Depends, File, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from starlette.background import BackgroundTask
 
-from .. import avatar_packs, coach, decision_local, heartbeat, idle_events, jev, local_gen, local_mcp, local_tools, look_tools, lore_tools, memory_tools, memory_vectors, minecraft_tools, openclaw_tools, portraits, seeds, store, text_to_vrma, tool_cooldowns, transfer, venice_gen, xai_client, xai_oauth
+from .. import avatar_packs, coach, decision_local, heartbeat, idle_events, jev, local_gen, local_mcp, local_tools, look_tools, lore_tools, memory_tools, memory_vectors, minecraft_tools, openclaw_tools, portraits, reply_filter, seeds, store, text_to_vrma, tool_cooldowns, transfer, venice_gen, xai_client, xai_oauth
 from ..db import ASSETS_DIR, FILES_DIR, get_config, shipped_column_defaults, utcnow
 from ..pipeline import engines as pipeline_engines, setups as voice_setups, smart_turn
 from ..wake_models import WAKE_MODELS
@@ -77,6 +77,7 @@ _CONFIG_FIELDS = (
     "games_neuro_port", "games_default_agent_id", "games_offcall_mode",
     "live_chat_twitch_channel", "live_chat_youtube_video",
     "live_chat_ignored_users", "live_chat_blocked_words",
+    "live_chat_filter_enabled", "live_chat_filters",
     "transcript_display_limit", "heartbeat_notifications",
     "transcript_retention_days", "file_default_expiry_seconds",
     "speech_gestures", "idle_fidgets", "fidget_interval",
@@ -114,6 +115,7 @@ _AGENT_FIELDS = (
     "idle_events_max_unanswered", "idle_events",
     "coach_enabled", "coach_setup", "coach_rules", "coach_moments", "coach_tools",
     "coach_gap",
+    "reply_filter_enabled", "reply_filter_message", "reply_filters",
     "tool_cooldowns",
     "enable_create_character", "auto_generated", "character_settings", "enable_create_outfit",
 )
@@ -177,6 +179,10 @@ def config_set(payload: dict = Body(default={}), con=Depends(db_con)):
     updates = {k: payload[k] for k in _CONFIG_FIELDS if k in payload}
     if 'live_memory_mode' in updates and updates['live_memory_mode'] not in ('off', 'on'):
         raise UserError('Invalid live memory mode.')
+    if 'live_chat_filters' in updates:
+        updates['live_chat_filters'] = reply_filter.filters_json(updates['live_chat_filters'])
+    if 'live_chat_filter_enabled' in updates:
+        updates['live_chat_filter_enabled'] = 1 if updates['live_chat_filter_enabled'] else 0
     # Voice connections + setups: replaced wholesale by the page's lists.
     # New setups arrive with temporary ids, so the default is resolved
     # after they have rows.
@@ -652,6 +658,10 @@ def agents_save(payload: dict = Body(default={}), con=Depends(db_con)):
         updates["coach_tools"] = coach.tools_json(updates["coach_tools"])
     if "coach_setup" in updates:
         updates["coach_setup"] = str(updates["coach_setup"] or "")
+    if "reply_filters" in updates:
+        updates["reply_filters"] = reply_filter.filters_json(updates["reply_filters"])
+    if "reply_filter_message" in updates:
+        updates["reply_filter_message"] = str(updates["reply_filter_message"] or "")[:200]
     if "tool_cooldowns" in updates:
         updates["tool_cooldowns"] = tool_cooldowns.cooldowns_json(updates["tool_cooldowns"])
     if "character_settings" in updates:
@@ -1320,6 +1330,8 @@ def sessions_messages(payload: dict = Body(default={}), con=Depends(db_con)):
             "fold": heartbeat.transcript_tag(con, m, hb_cache),
             # Google Search suggestions shown with a reply.
             "grounding": store.grounding_of(m),
+            # Lines the reply filter cut from it.
+            "filtered": reply_filter.cut_of(m),
         }
         atts = con.execute(
             "SELECT xai_file_id, filename, size_bytes FROM message_attachments"
