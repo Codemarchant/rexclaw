@@ -7680,6 +7680,7 @@ class AvatarRenderer {
                 this.vrm.expressionManager?.update?.();
                 this.vrm.update(delta);
             } catch (e) { /* non-fatal */ }
+            this._face.applyBound();
         }
         // Peer avatars (multi-agent calls): full facial + idle animation,
         // same pipeline as the base avatar, driven per-actor.
@@ -7706,6 +7707,7 @@ class AvatarRenderer {
                     peer.vrm.expressionManager?.update?.();
                     peer.vrm.update(delta);
                 } catch (e) { /* non-fatal */ }
+                peer._face.applyBound();
             }
         }
         // Your own avatar: just a body — walk cycle or idle, springs.

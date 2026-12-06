@@ -243,13 +243,20 @@ export default function FaceTuningDialog({ title, vrmUrl, idleUrl, value, mapVal
     };
 
     // The mapping plays live too; a part's size follows the shapes chosen.
+    // A feeling reads its level's shapes and weights once, as it starts, so
+    // what is playing is played again once the edits settle (a slider being
+    // dragged changes the map at every step).
+    const replayTimer = useRef(null);
     useEffect(() => {
         avatarRenderer.setFaceMapPreview(cleanMap(map) || { channels: {}, feelings: {} });
         if (sizes) {
             setSizes(avatarRenderer.faceTuningSizes());
             setShapes(avatarRenderer.faceTuningShapes());
         }
+        clearTimeout(replayTimer.current);
+        if (last.current) replayTimer.current = setTimeout(replay, 300);
     }, [map]);
+    useEffect(() => () => clearTimeout(replayTimer.current), []);
 
     // The canvas host changes size with the layout: re-frame the view.
     useEffect(() => {

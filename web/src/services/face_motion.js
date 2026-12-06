@@ -933,6 +933,7 @@ export class FaceMotion {
         // expression has already half closed: summed, they overshoot and deform.
         let eyes = 0;
         const own = this._ownClasses();
+        rig.late.length = 0;
         for (const name of new Set([...Object.keys(morphs), ...rig.driven])) {
             // A switched shape stays whole while standing aside, and goes
             // halfway through it — eased, a star eye would lose its pupil.
@@ -940,7 +941,11 @@ export class FaceMotion {
             if (FACE_JAW_SHAPES.has(name) || own.jaw.has(name)) w *= 1 - this.talk;
             else if (MOUTH_SHAPE.test(name) || own.mouth.has(name)) w = Math.min(w, 1 - this.jaw);
             if (EYE_SHAPE.test(name) || own.eye.has(name)) eyes += w;
-            for (const [mesh, idx] of rig.morphs[name] || []) mesh.morphTargetInfluences[idx] = w;
+            for (const [mesh, idx] of rig.morphs[name] || []) {
+                // A morph an expression binds is zeroed by vrm.update: it goes on after (applyBound).
+                if (rig.bound.get(mesh)?.has(idx)) { if (w > 0) rig.late.push([mesh, idx, w]); }
+                else mesh.morphTargetInfluences[idx] = w;
+            }
             if (w > 0) rig.driven.add(name);
             else rig.driven.delete(name);
         }
@@ -1361,6 +1366,20 @@ export class FaceMotion {
         this.items.push({ ...got, ...timing });
     }
 
+    /** This frame's weights for morphs a VRM expression binds (update put
+     *  them aside), laid on after vrm.update has reset those morphs and added
+     *  the expressions back: the larger of the two, so an expression playing
+     *  the same shape is not doubled. Call after every vrm.update. */
+    applyBound() {
+        const late = this.rig?.late;
+        if (!late?.length) return;
+        for (const [mesh, idx, w] of late) {
+            const inf = mesh.morphTargetInfluences;
+            if (inf) inf[idx] = Math.max(inf[idx] || 0, w);
+        }
+        late.length = 0;
+    }
+
     /** The avatar's face morphs, found once per VRM: name → [[mesh, index]]
      *  across every primitive that carries it (a VRoid face is split into
      *  several) — all of the model's morphs, and, once the director first
@@ -1392,7 +1411,22 @@ export class FaceMotion {
             // face looks along +Z in the head's frame, up along −Z (VRM 0.x).
             const fz = vrm?.lookAt?.faceFront?.z;
             const down = fz ? Math.sign(fz) : (vrm?.meta?.metaVersion === "1" ? 1 : -1);
-            rig = this.rig = { vrm, morphs, exprs, parts: {}, split: false, down, driven: new Set() };
+            // The morphs a VRM expression binds (mesh → indices). Each frame
+            // vrm.update's expressionManager sets every one of them to 0 and
+            // adds the expressions' weights back, which wiped what we wrote
+            // first: a look's own shape that is also a custom expression's
+            // (a kit-made iris_heart) never showed. Those go on after it.
+            const bound = new Map();
+            for (const ex of vrm?.expressionManager?.expressions || []) {
+                for (const b of ex._binds || []) {
+                    if (!b.primitives || !Number.isInteger(b.index)) continue;
+                    for (const mesh of b.primitives) {
+                        if (!bound.has(mesh)) bound.set(mesh, new Set());
+                        bound.get(mesh).add(b.index);
+                    }
+                }
+            }
+            rig = this.rig = { vrm, morphs, exprs, parts: {}, split: false, down, driven: new Set(), bound, late: [] };
             if (exprs.size) console.log(`[face] rigged expressions: ${[...exprs].join(", ")}`);
         }
         if (this.on && !rig.split && vrm) {
