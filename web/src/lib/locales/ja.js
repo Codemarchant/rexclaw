@@ -933,7 +933,8 @@ export const JA = {
   "Similarity": "類似度",
   "0-1. How closely it holds to the original voice. ElevenLabs default: 0.75.":
     "0〜1。元の声にどれだけ近づけるか。ElevenLabs の既定値は 0.75。",
-  "s2.1-pro (Fish's default), s2-pro, s1, or s2.1-pro-free.": "s2.1-pro（Fish の既定）、s2-pro、s1、または s2.1-pro-free。",
+  "s3-pro (Fish's recommended), s2.1-pro, s2-pro, or s3-pro-free (free, fair-use limits).":
+    "s3-pro（Fish の推奨）、s2.1-pro、s2-pro、または s3-pro-free（無料、フェアユース制限あり）。",
   "Default voice (reference id)": "既定の声（reference id）",
   "Used for companions without a voice of their own for this setup.": "このセットアップ用の声を設定していないコンパニオンに使います。",
   "Used for companions without a voice of their own for this setup. The id from the voice's page on fish.audio (32 letters and digits); a voice's name doesn't work.":

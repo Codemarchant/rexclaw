@@ -321,7 +321,7 @@ async def _decode_stream(resp, fmt, pcm_rate):
 # interrupt readability"). Actions said in words rather than bracketed
 # mirrors the ElevenLabs guide below. The opening paragraph mirrors the
 # Grok section's (session_service._expression_section). Nothing in the
-# request switches cues on: the S2 models read brackets as part of the text.
+# request switches cues on: the S2 and S3 models read brackets as part of the text.
 FISH_TAG_GUIDE = """\
 Your voice performs cues written in square brackets. A cue is never spoken: it shapes how the words after it sound, or puts a sound at that spot. Reach for them freely - they are most of what separates a voice that sounds like a person from one reading lines aloud. Anything audible - a laugh, a sigh, a whisper - belongs in a cue inside the line (`[chuckling] okay, that's actually wild`), never narrated as an action ("I chuckle"). Which cues are yours, and how thickly you lay them on, is your character's call.
 
@@ -354,8 +354,12 @@ class FishTts(TtsEngine):
     voice_hint = 'Fish Audio voice id (reference id)'
     fields = (
         Field('api_key', 'API key', 'secret', '', scope='connection'),
-        Field('model', 'Model', 'text', 's2.1-pro', placeholder='s2.1-pro',
-              help='s2.1-pro (Fish\'s default), s2-pro, s1, or s2.1-pro-free.'),
+        # s3-pro: Fish's recommended model since December 2026, same price as
+        # s2.1-pro, lower latency, same [bracket] cues (docs.fish.audio →
+        # Models → S3 Pro). s1 retires 2026-12-31; s2.1-pro-free now routes
+        # to s3-pro-free (Model Deprecations).
+        Field('model', 'Model', 'text', 's3-pro', placeholder='s3-pro',
+              help='s3-pro (Fish\'s recommended), s2.1-pro, s2-pro, or s3-pro-free (free, fair-use limits).'),
         Field('voice', 'Default voice (reference id)', 'text', '',
               help='Used for companions without a voice of their own for this setup. The id from '
                    'the voice\'s page on fish.audio (32 letters and digits); a voice\'s name '
@@ -366,16 +370,16 @@ class FishTts(TtsEngine):
 
     @classmethod
     def tag_guide(cls, settings):
-        # The S2 models take free-form [bracket] cues. S1 has a fixed set
-        # in (parentheses) instead, which this guide would get wrong.
-        model = (settings.get('model') or 's2.1-pro').strip().lower()
+        # The S2 and S3 models take free-form [bracket] cues. S1 has a fixed
+        # set in (parentheses) instead, which this guide would get wrong.
+        model = (settings.get('model') or 's3-pro').strip().lower()
         return '' if model.startswith('s1') else FISH_TAG_GUIDE
 
     def __init__(self, settings, config):
         super().__init__(settings, config)
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10), headers={
             'Authorization': f"Bearer {self.get('api_key')}",
-            'model': self.get('model') or 's2.1-pro'})
+            'model': self.get('model') or 's3-pro'})
 
     async def synthesize(self, text, *, voice, speed, rate):
         payload = {'text': text, 'format': 'wav', 'latency': self.get('latency') or 'balanced'}
