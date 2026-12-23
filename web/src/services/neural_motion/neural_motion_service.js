@@ -31,6 +31,7 @@ const MIN_WIND_DOWN_S = 0.5;  // shorter: those frames haven't arrived yet
 // Chunks of a line are back to back; this has to clear their rounding.
 const NEW_LINE_GAP_S = 0.05;
 const TEST_LEAD_S = 1.0;      // lets the first batch land before the file plays
+const TEST_RATE = 48000;
 const TEST_CHUNK_S = 0.2;
 const TEST_SETTLE_S = 0.4;    // past the fade, so stopping cuts nothing visible
 
@@ -335,7 +336,8 @@ export class NeuralMotion {
     async testFile(file) {
         this.stopTest();
         this._stats = { segments: 0, late: 0, minLead: Infinity };
-        const ctx = new AudioContext();
+        // A call's rate at the most (voice_service.js), not a 96 kHz device's own.
+        const ctx = new AudioContext({ sampleRate: TEST_RATE });
         const audio = await ctx.decodeAudioData(await file.arrayBuffer());
         const pcm = audio.getChannelData(0);
         // The pose goes in the bone order the server names, and the model

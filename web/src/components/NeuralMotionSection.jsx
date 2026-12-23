@@ -30,12 +30,14 @@ export default function NeuralMotionSection({ agentId = null, apply = applyHere,
     const [models, setModels] = useState([]);
     const [saved, setSaved] = useState(null);
     const [playing, setPlaying] = useState(false);
+    const [sample, setSample] = useState(null);   // the companion's recorded line
     const fileInput = useRef(null);
 
     useEffect(() => {
-        rpc("/api/neural_motion/settings", agentId ? { agent_id: agentId } : {}).then(({ models, settings, call, switched }) => {
+        rpc("/api/neural_motion/settings", agentId ? { agent_id: agentId } : {}).then(({ models, settings, call, switched, sample }) => {
             setModels(models);
             setSaved(settings);
+            setSample(sample);
             if (switched) apply(call);
         }).catch((e) => notification.add(e.message, { type: "danger" }));
     }, [agentId]);
@@ -54,12 +56,13 @@ export default function NeuralMotionSection({ agentId = null, apply = applyHere,
         apply(call);
     };
 
-    const test = async (file) => {
-        if (!file) return;
+    /** `source`: a picked file, or the address of a recording. */
+    const test = async (source) => {
+        if (!source) return;
         neuralMotion.configure({ model: model.id, style, parts });
         setPlaying(true);
         try {
-            await neuralMotion.testFile(file);
+            await neuralMotion.testFile(typeof source === "string" ? await fetch(source) : source);
         } catch (e) {
             notification.add(e.message, { type: "danger" });
         }
@@ -116,8 +119,12 @@ export default function NeuralMotionSection({ agentId = null, apply = applyHere,
                         {playing
                             ? <button className="btn btn-secondary btn-sm"
                                       onClick={() => neuralMotion.stopTest()}>{_t("Stop")}</button>
-                            : <button className="btn btn-secondary btn-sm"
-                                      onClick={() => fileInput.current.click()}>{_t("Test with a speech file")}</button>}
+                            : <>
+                                <button className="btn btn-secondary btn-sm"
+                                        onClick={() => fileInput.current.click()}>{_t("Test with a speech file")}</button>
+                                <button className="btn btn-secondary btn-sm"
+                                        onClick={() => test(sample)}>{_t("Play a sample")}</button>
+                            </>}
                     </div>
                 )}
             </>}

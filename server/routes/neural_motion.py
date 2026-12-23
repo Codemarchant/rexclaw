@@ -25,6 +25,7 @@ from fastapi import APIRouter, Body, Depends, WebSocket, WebSocketDisconnect
 from .. import neural_motion
 from ..db import get_config
 from ..neural_motion.stream import MotionSession
+from ..seeds import SEED_NAMES
 from .common import db_con
 
 _logger = logging.getLogger(__name__)
@@ -38,7 +39,11 @@ def settings(payload: dict = Body(default={}), con=Depends(db_con)):
     agent_id: the companion on screen; switching to one with another avatar
     first takes that avatar's defaults (neural_motion.apply_avatar)."""
     switched = False
+    sample = "generic"
     if payload.get("agent_id"):
+        agent = con.execute("SELECT name FROM agents WHERE id = ?", (int(payload["agent_id"]),)).fetchone()
+        if agent and agent["name"] in SEED_NAMES:
+            sample = agent["name"].lower()
         row = con.execute("SELECT av.id, av.neural_motion FROM agents a JOIN avatars av ON av.id = a.avatar_id"
                           " WHERE a.id = ?", (int(payload["agent_id"]),)).fetchone()
         if row:
@@ -71,6 +76,8 @@ def settings(payload: dict = Body(default={}), con=Depends(db_con)):
         "settings": neural_motion.settings_of(config),
         "call": neural_motion.for_call(config),
         "switched": switched,
+        # The recorded line the test plays: a stock companion's own, by name.
+        "sample": f"/assets/audio/speech/{sample}.ogg",
     }
 
 
