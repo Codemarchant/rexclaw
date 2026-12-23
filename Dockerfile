@@ -10,7 +10,7 @@
 # SECURITY: the app has no authentication and the container binds 0.0.0.0 —
 # anyone who can reach the port can talk on your xAI key. Keep the port
 # published on a trusted network only, or put it behind an authenticating
-# reverse proxy. See the Docker section in README.md (including why mic/VR
+# reverse proxy. See docs/getting-started.md and docs/vr.md (why mic/VR
 # need HTTPS or a localhost tunnel when accessed from other devices).
 
 # ---- Stage 1: frontend build -------------------------------------------------

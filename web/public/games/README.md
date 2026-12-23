@@ -148,7 +148,7 @@ A game that needs a bundler can build into its folder and ship the output.
 
 ## Games in an extension
 
-An extension (see Rexclaw's README, "Extensions") lists its games by putting
+An extension (see "Extensions" in Rexclaw's docs/development.md) lists its games by putting
 game folders in its static folder:
 
 ```python

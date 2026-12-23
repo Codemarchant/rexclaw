@@ -57,8 +57,8 @@ export function emotionSettleTarget(emotion, avatarName) {
 // `play_gesture` tool's parameters.gesture.enum in services/browser_tools.py.
 //
 // VRMA_* clips are from pixiv's VRoid Project Motion Pack. Its terms require
-// a visible credit (commercial use is permitted with it): see README.md and
-// docs/README.ja-JP.md "Animation credits", and keep the same line on every
+// a visible credit (commercial use is permitted with it): see
+// docs/credits.md and docs/ja/credits.md, and keep the same line on every
 // store page (Steam, itch) that distributes the bundled clips.
 export const GESTURES = [
     { id: "clapping", label: "Clapping", icon: "fa-hand-paper-o", url: `${VRMA_BASE}/Clapping.vrma` },
