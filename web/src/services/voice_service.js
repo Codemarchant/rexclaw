@@ -12,6 +12,7 @@ import {
 } from "../models/agent_connection";
 import { IdleEventScheduler } from "../lib/idle_events";
 import { Coach } from "../lib/coach";
+import { outfitMovesNote } from "../lib/rig_gestures";
 import { MotionDirector } from "../models/motion_director";
 import { neuralMotion, peerNeuralMotion } from "./neural_motion/neural_motion_service";
 
@@ -850,15 +851,15 @@ class VoiceCallService {
      *  response rather than prompting one. Not recorded: it's a nudge about
      *  the present, and the server already tracks the outfit itself. The
      *  change_outfit tool path needs nothing — the model chose that one. */
-    noteOutfitChange(outfitName, { isMain = false } = {}) {
+    noteOutfitChange(outfitName, { id = 0 } = {}) {
         if (this.state.status !== "live" || !this.primary || this.primary.isTerminal) return;
         const name = (outfitName || "").trim();
         if (!name) return;
-        const text = isMain
+        const text = Number(id) === 0
             ? `The user switched you back to your main outfit, "${name}" - that is what you have on now.`
             : `The user switched your outfit to "${name}" - that is what you have on now.`;
         this.primary.queueDeferredContext(
-            `[System] (call context) ${text} No need to comment on it unless it comes up.`);
+            `[System] (call context) ${text} ${outfitMovesNote(this.state.avatar, id)} No need to comment on it unless it comes up.`);
     }
 
     /** Background the primary must see in its very next reply, whoever
@@ -1291,6 +1292,7 @@ class VoiceCallService {
                 setSpeakingIntensity: (v) => renderer()?.setSpeakingIntensity?.(v),
                 setEmotion: (e, o) => renderer()?.setEmotion?.(e, o),
                 playGesture: (u, o) => renderer()?.playGesture?.(u, o),
+                hasRigMotion: (url) => !!renderer()?.hasRigMotion?.(url),
                 playComboGesture: (c) => {
                     const r = renderer();
                     if (r?.isComboRunning?.(c)) return "running";
@@ -1338,6 +1340,7 @@ class VoiceCallService {
             setSpeakingIntensity: (v) => renderer()?.setPeerSpeakingIntensity?.(id, v),
             setEmotion: (e) => renderer()?.setPeerEmotion?.(id, e),
             playGesture: (u, o) => renderer()?.playPeerGesture?.(id, u, o),
+            hasRigMotion: (url) => !!renderer()?.hasRigMotion?.(url, id),
             // The combo machinery is anchored on the BASE avatar. A
             // peer-triggered combo whose partner IS the base avatar works by
             // swapping the roles: the primary performs the partner half, and

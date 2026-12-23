@@ -437,6 +437,14 @@ CREATE TABLE IF NOT EXISTS avatars (
     -- pack can ship with nothing but its own custom gestures.
     restrict_base_gestures INTEGER NOT NULL DEFAULT 0,
     base_gestures TEXT,
+    -- The idle its rigged 2D looks stand on: a Live2D motion file.
+    motion_idle_path TEXT,
+    -- The same pair for the motions its rigged 2D looks bring (iki_looks.py).
+    restrict_rig_gestures INTEGER NOT NULL DEFAULT 0,
+    rig_gestures TEXT,
+    -- When to play them, in the user's words, over the rig file's own
+    -- ({gesture id: description}).
+    rig_gesture_descriptions TEXT,
     -- Background music in calls (call_music.py): 1 = the whole music library
     -- (History → Recordings → Your sounds) plays alongside the avatar's own
     -- tracks (avatar_music); 0 = only its own.
@@ -1861,6 +1869,11 @@ MIGRATIONS = (
     # Chat filter — see the config schema comment.
     "ALTER TABLE config ADD COLUMN live_chat_filter_enabled INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE config ADD COLUMN live_chat_filters TEXT NOT NULL DEFAULT '[]'",
+    # The whitelist for a rigged 2D look's own motions (pack manifest keys).
+    "ALTER TABLE avatars ADD COLUMN restrict_rig_gestures INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE avatars ADD COLUMN rig_gestures TEXT",
+    "ALTER TABLE avatars ADD COLUMN rig_gesture_descriptions TEXT",
+    "ALTER TABLE avatars ADD COLUMN motion_idle_path TEXT",
 )
 
 

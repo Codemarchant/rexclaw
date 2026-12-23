@@ -342,7 +342,7 @@ export default function MascotView() {
         // Mid-call: a silent note so the companion knows what they now wear.
         // (The list leads with the main outfit as id 0, so `outfit` is set
         // for it too — main is decided by the id, not by a miss.)
-        voice.noteOutfitChange?.(outfit?.name, { isMain: Number(id) === 0 });
+        voice.noteOutfitChange?.(outfit?.name, { id: Number(id) });
         avatarRenderer.setOutfit(outfit?.vrm_url || avatar.vrm_url, avatar.vrma_idle_url || null)
             .catch((e) => console.error("[mascot] outfit load failed", e));
     };

@@ -49,6 +49,28 @@
       "name": "Gym athleisure fit",
       "vrm": "eve_gym_fit.vrm",
       "description": "Sporty gym look in white and navy. A cropped, boxy white short-sleeve tee with dark navy ribbed trim at the collar and sleeve cuffs, the hem sitting just above the navel to show a narrow strip of midriff. Fitted navy charcoal-blue shorts with a mid-rise waistband, mid-thigh length, lighter trim along the hem edges and a faint centre seam down the front. Dark navy low-top canvas trainers with white laces and thick white platform soles, worn with short navy ankle socks peeking above the shoe collar. For workouts, sports, or a sporty casual day out."
+    },
+    {
+      "name": "2D lab coat",
+      "vrm": "eve_2d_lab_coat.iki",
+      "description": "Drawn 2D look: a white lab coat over a crisp white collared shirt with a slim dark grey necktie, and dark navy trousers. The coat is about knee-length with notched lapels and side pockets.",
+      "face_map": {
+        "channels": {"happy:upper": {"expression: smiling eyes": 1}},
+        "feelings": {
+          "excited": {"2": {"shapes": {"eyes: star": 1}}, "3": {"shapes": {"eyes: heart": 1}}},
+          "teasing": {"2": {"shapes": {"eyes: smug": 1}}, "3": {"shapes": {"eyes: heart": 1}}},
+          "proud": {"2": {"shapes": {"eyes: star": 1}}},
+          "puzzled": {"2": {"shapes": {"eyes: dizzy": 1}}},
+          "surprised": {"2": {"shapes": {"eyes: surprised": 1}}},
+          "scared": {"2": {"shapes": {"eyes: surprised": 1}}, "3": {"shapes": {"eyes: surprised": 1, "expression: gloom": 1}}},
+          "sad": {"2": {"shapes": {"eyes: sad": 1}}, "3": {"shapes": {"eyes: sad": 1, "expression: tears": 1}}},
+          "huffy": {"2": {"shapes": {"eyes: angry": 1}}},
+          "annoyed": {"2": {"shapes": {"eyes: angry": 1}}},
+          "embarrassed": {"2": {"shapes": {"expression: flushed": 1}}, "3": {"shapes": {"eyes: squeeze": 1, "expression: flushed": 1}}}
+        }
+      },
+      "face_tuning": {"happy:mouth": 0.55, "smile": 0.65, "smirk": 0.8, "angry:mouth": 1.75, "emotion:happy": 0.1, "emotion:relaxed": 0.5, "emotion:angry": 1.15, "emotion:surprised": 1.05},
+      "pose_tuning": {"rig_idle": "lively"}
     }
   ],
   "gestures": [

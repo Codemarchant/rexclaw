@@ -13,3 +13,9 @@ ends.
 "Midnight Tale" Kevin MacLeod (incompetech.com)
 Licensed under Creative Commons: By Attribution 4.0 License
 http://creativecommons.org/licenses/by/4.0/
+
+## 2D look
+
+`rex_2d_pirate.iki` was drawn for Rexclaw with Google's Gemini image model
+(`gemini-nano-banana-3`) after Rex's 3D look, and rigged for
+[Iki](https://github.com/zeikar/iki). It holds no 3D model data.

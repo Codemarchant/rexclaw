@@ -27,6 +27,27 @@
       "name": "Swimsuit",
       "vrm": "ara_swimsuit.vrm",
       "description": "Swimsuit — a halter-neck triangle bikini in a muted botanical camo print: mottled olive, khaki, sage and sand tones broken up by darker leaf-like shapes, a soft military-floral look rather than a bright beachwear print. Shaped cups with slight gathering at the centre and ties running up to the back of the neck, with matching side-tie briefs knotted at each hip. Barefoot. The same suit Eve owns — matching beach fits. For the beach, pool, hot springs or any swimming and summer-sun scene."
+    },
+    {
+      "name": "2D blazer uniform",
+      "vrm": "ara_2d_blazer.iki",
+      "description": "Drawn 2D look: a cropped grey blazer with dark lapels and cuffs over a white shirt with a dark collar, a red ribbon with a gold pin at the neck, a high-waisted dark pleated skirt with a white lace hem, fingerless black gloves, one starry black stocking and black ankle boots.",
+      "face_map": {
+        "channels": {"happy:upper": {"expression: smiling eyes": 1}},
+        "feelings": {
+          "excited": {"2": {"shapes": {"eyes: star": 1}}, "3": {"shapes": {"eyes: heart": 1}}},
+          "teasing": {"2": {"shapes": {"eyes: smug": 1}}, "3": {"shapes": {"eyes: heart": 1}}},
+          "proud": {"2": {"shapes": {"eyes: star": 1}}},
+          "puzzled": {"2": {"shapes": {"eyes: dizzy": 1}}},
+          "surprised": {"2": {"shapes": {"eyes: surprised": 1}}},
+          "scared": {"2": {"shapes": {"eyes: surprised": 1}}, "3": {"shapes": {"eyes: surprised": 1, "expression: gloom": 1}}},
+          "sad": {"2": {"shapes": {"eyes: sad": 1}}, "3": {"shapes": {"eyes: sad": 1, "expression: tears": 1}}},
+          "huffy": {"2": {"shapes": {"eyes: angry": 1}}},
+          "annoyed": {"2": {"shapes": {"eyes: angry": 1}}},
+          "embarrassed": {"2": {"shapes": {"expression: flushed": 1}}, "3": {"shapes": {"eyes: squeeze": 1, "expression: flushed": 1}}}
+        }
+      },
+      "face_tuning": {"happy:mouth": 0.55, "smile": 0.65, "smirk": 0.8, "angry:mouth": 1.75, "emotion:happy": 0.1, "emotion:relaxed": 0.5, "emotion:angry": 1.15, "emotion:surprised": 1.05}
     }
   ],
   "gestures": [

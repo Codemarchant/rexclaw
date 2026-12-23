@@ -8,6 +8,7 @@
 // way; what only one of them has (the mascot's window prefs, the Voice
 // view's panels and walk mode) stays in its view.
 import { rpc } from "../lib/rpc";
+import { playsInOutfit } from "../lib/rig_gestures";
 import { backgroundPickerEntries, currentBackgroundKey } from "../lib/background_picker";
 import { EMOTION_GESTURE_MAP, GESTURES } from "../models/avatar_catalog";
 import { stage } from "../models/stage";
@@ -70,8 +71,8 @@ export function avatarControlsState({ agents, selectedAgentId, currentAgent, toy
         // travel). Full records stay with the owner — the window sends back
         // an id and the owner resolves it.
         customGestures: (avatar?.custom_gestures || [])
-            .filter((g) => g.vrma_url)
-            .map((g) => ({ id: g.id, name: g.name, type: g.type, loop: !!g.loop })),
+            .filter((g) => g.vrma_url && playsInOutfit(g, voice.state.selectedOutfitId))
+            .map((g) => ({ id: g.id, name: g.name, type: g.type, loop: !!g.loop, rig: !!g.rig_outfits })),
         // The toy box, for the Toys tab (the catalog is a static import on
         // both sides).
         toys: { count: toyBox.state.count, idle: toyBox.state.idle, sounds: toyBox.state.sounds },

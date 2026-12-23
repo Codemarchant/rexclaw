@@ -229,6 +229,7 @@ def _iter_manifest_refs(manifest):
     yield manifest, "vrm"
     yield from _iter_frame_refs(manifest)
     yield manifest, "vrma_idle"
+    yield manifest, "motion_idle"
     for o in manifest.get("outfits") or []:
         if isinstance(o, dict):
             yield o, "vrm"
@@ -261,7 +262,7 @@ def manifest_local_files(manifest):
         ref = container.get(key)
         if isinstance(ref, str) and ref and not ref.startswith("/"):
             names.add(ref)
-            if ref.lower().endswith(".vrm"):
+            if ref.lower().endswith(avatar_packs.RENDERED_LOOK_EXTS):
                 names.add(portraits.sidecar_path(Path(ref)).name)
                 names.add(portraits.fullbody_sidecar_path(Path(ref)).name)
     return names
@@ -375,7 +376,7 @@ def add_pack_to_zip(zf, pack_key, prefix=""):
         # A shared VRM's portrait sidecars live beside it; carry them along
         # under the (possibly renamed) stem so they still pair up after
         # import. Pack-local sidecars ride the folder copy below.
-        if path.suffix.lower() == ".vrm":
+        if path.suffix.lower() in avatar_packs.RENDERED_LOOK_EXTS:
             new_stem = Path(name).stem
             for side in (portraits.sidecar_path(path), portraits.fullbody_sidecar_path(path)):
                 if side.is_file():
@@ -430,7 +431,7 @@ def import_pack_from_zip(con, zf, prefix="", name_override=None):
         # or absolute paths can survive it).
         if not name or name != Path(name).name or name.startswith("."):
             continue
-        ext = Path(name).suffix.lower()
+        ext = avatar_packs.media_ext(name)
         allowed = avatar_packs.MEDIA_EXTS | _PACK_EXTRA_EXTS
         if name != "avatar.json" and ext not in allowed:
             raise UserError(f"Unsupported file in pack: {name}")

@@ -165,10 +165,6 @@ def avatar_payload(con, avatar_id):
         "SELECT * FROM avatar_backgrounds WHERE avatar_id = ? ORDER BY sequence, id",
         (avatar_id,),
     ).fetchall()
-    gesture_rows = con.execute(
-        "SELECT * FROM avatar_gestures WHERE avatar_id = ? ORDER BY sequence, id",
-        (avatar_id,),
-    ).fetchall()
 
     from . import portraits
     # Tuning belongs to the model, so it rides each look (the renderer picks
@@ -214,8 +210,7 @@ def avatar_payload(con, avatar_id):
     # list with type='combo' plus the partner URLs and placement numbers the
     # renderer needs to stage both characters.
     custom_gestures = []
-    for g in gesture_rows:
-        g = resolve_gesture_partner(con, g)
+    for g in avatar_gesture_dicts(con, avatar_id):
         if not gesture_is_playable(g):
             continue
         entry = {
@@ -225,6 +220,8 @@ def avatar_payload(con, avatar_id):
             'vrma_url': g['vrma_path'],
             'loop': bool(g['loop']),
             'type': g.get('gesture_type') or 'solo',
+            # A rigged 2D look's motion: the outfits that can play it.
+            'rig_outfits': g.get('outfits') or False,
         }
         if entry['type'] == 'combo':
             entry.update({
@@ -256,6 +253,7 @@ def avatar_payload(con, avatar_id):
         'name': av['name'],
         'vrm_url': look_url(av),
         'vrma_idle_url': av['vrma_idle_path'] or False,
+        'motion_idle_url': av['motion_idle_path'] or False,
         'emotion_decay': bool(av['emotion_decay']),
         # NOTE: the avatars.fidgets / fidget_interval columns are legacy. The
         # fidget settings are global now (config, see the motion director), so
@@ -383,17 +381,53 @@ def set_current_outfit(con, agent_row, outfit_id):
 
 
 def agent_gesture_dicts(con, agent_row):
+    """The gestures of the companion's avatar, for its play_gesture tool."""
+    return avatar_gesture_dicts(con, agent_row['avatar_id']) if agent_row['avatar_id'] else []
+
+
+def avatar_gesture_dicts(con, avatar_id):
     """Solo AND combo customs, partner-resolved — a combo is just a gesture
     that stages a second character while it plays, so both kinds share the
     play_gesture enum. Unplayable rows (unfinished combos) are filtered by
-    the tool builder via gesture_is_playable."""
-    if not agent_row['avatar_id']:
+    the tool builder via gesture_is_playable. The motions of its rigged 2D
+    looks come after (rig_gesture_dicts)."""
+    from . import iki_looks
+    av = con.execute("SELECT * FROM avatars WHERE id = ?", (avatar_id,)).fetchone()
+    if not av:
         return []
-    rows = con.execute(
-        "SELECT * FROM avatar_gestures WHERE avatar_id = ? ORDER BY sequence, id",
-        (agent_row['avatar_id'],),
-    ).fetchall()
-    return [resolve_gesture_partner(con, r) for r in rows]
+    looks = [(0, (av['main_outfit_name'] or '').strip() or MAIN_OUTFIT_FALLBACK_NAME, av['vrm_path'])]
+    looks += [(r['id'], r['name'], r['vrm_path']) for r in con.execute(
+        "SELECT id, name, vrm_path FROM avatar_outfits WHERE avatar_id = ? AND vrm_path IS NOT NULL"
+        " ORDER BY sequence, id", (avatar_id,))]
+    rigs = [(oid, name) for oid, name, path in looks if iki_looks.is_iki_look(path)]
+    out = []
+    for r in con.execute("SELECT * FROM avatar_gestures WHERE avatar_id = ? ORDER BY sequence, id", (avatar_id,)):
+        g = resolve_gesture_partner(con, r)
+        if iki_looks.is_motion_file(g['vrma_path']):
+            if not rigs:
+                continue
+            # Any rig plays a motion file; nothing else does.
+            g['outfits'] = [oid for oid, _name in rigs]
+            g['only_in'] = tuple(name for _oid, name in rigs) if len(rigs) < len(looks) else ()
+        out.append(g)
+    return out + (rig_gesture_dicts(av, looks, {g['gesture_enum'] for g in out}) if rigs else [])
+
+
+def rig_gesture_dicts(av, looks, custom):
+    """The motions of the avatar's iki looks (iki_looks.py) as gestures of
+    its own; one the built-ins or its `custom` gestures already name is left
+    to them."""
+    from . import iki_looks
+    from .avatar_packs import _RESERVED_GESTURES
+    taken = _RESERVED_GESTURES | custom
+    found = iki_looks.gesture_dicts(looks, taken)
+    if av['restrict_rig_gestures']:
+        allowed = _id_list_from_row(av['rig_gestures'])
+        found = [g for g in found if g['gesture_enum'] in allowed]
+    own = json.loads(av['rig_gesture_descriptions'] or '{}')
+    for g in found:
+        g['description'] = own.get(g['gesture_enum']) or g['description']
+    return found
 
 
 def mcp_entries_for(con, agent_id, *, surface):

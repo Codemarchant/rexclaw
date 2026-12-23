@@ -1,6 +1,6 @@
 // Renderer look prefs — the lighting, effects, art style and ambience presets, the
-// mood-reactive ambience switch, mood marks and the cursor touch physics
-// switch. Per-browser (localStorage), shared
+// mood-reactive ambience switch, mood marks, the cursor touch physics switch
+// and the lip sync detector. Per-browser (localStorage), shared
 // by every surface that shows the avatar: the full-screen view, the desktop
 // mascot overlay and the mascot settings window all read the same key, and
 // the renderer applies a change live wherever it happens — same-window
@@ -14,6 +14,7 @@ const CHANGE_EVENT = "rexclaw:render-prefs";
 
 export const DEFAULT_RENDER_PREFS = {
     lighting: "default", effects: "off", art: "off", ambience: "off", moodAmbience: false, moodMarks: true, touch: true,
+    lipsync: "voice",
 };
 
 // [id, English label] — labels go through _t() at the UI. Ids are the keys
@@ -67,6 +68,12 @@ export const AMBIENCE_OPTIONS = [
     ["focus", "Focus lines"],
 ];
 
+// [id, English label] — ids are the detectors in services/lipsync_service.js.
+export const LIPSYNC_OPTIONS = [
+    ["voice", "Voice matching"],
+    ["formants", "Classic"],
+];
+
 export function loadRenderPrefs() {
     let prefs;
     try {
@@ -77,6 +84,7 @@ export function loadRenderPrefs() {
     }
     if (!EFFECTS_PRESET_OPTIONS.some(([id]) => id === prefs.effects)) prefs.effects = "off";
     if (!ART_STYLE_OPTIONS.some(([id]) => id === prefs.art)) prefs.art = "off";
+    if (!LIPSYNC_OPTIONS.some(([id]) => id === prefs.lipsync)) prefs.lipsync = DEFAULT_RENDER_PREFS.lipsync;
     return prefs;
 }
 

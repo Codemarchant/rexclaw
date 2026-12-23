@@ -11,6 +11,8 @@ import Portrait from "./Portrait.jsx";
 import FaceTuningDialog from "./FaceTuningDialog.jsx";
 import { AMBIENCE_OPTIONS, EFFECTS_PRESET_OPTIONS, LIGHTING_PRESET_OPTIONS } from "../lib/render_prefs";
 import { avatarRenderer } from "../services/avatar_renderer";
+import { isIkiLook } from "../services/iki_puppet";
+import { isMotionFile } from "../services/motion_file";
 import { isPngLook } from "../services/png_puppet";
 import { GESTURES } from "../models/avatar_catalog";
 import { soundEffects } from "../models/sound_effects";
@@ -381,6 +383,12 @@ export default function AvatarManager({ onChange, active = true }) {
 }
 
 /** Upload a file to the pack, set a manifest field to the returned filename. */
+// Live2D motion files, for the rigged 2D looks. A file picker knows a file by
+// its last extension only.
+const MOTION_ACCEPT = ".motion3,.json";
+/** A custom gesture that is the 2D looks' (a motion file), not a VRMA. */
+const isRigGesture = (g) => g.type === "rig" || isMotionFile(g.vrma);
+
 function useUploader(packKey) {
     const [uploading, setUploading] = useState(false);
     const upload = async (kind, file) => {
@@ -405,7 +413,7 @@ function useUploader(packKey) {
  *  `library` (optional): shared-asset records — matching-kind entries render
  *  as a "Library…" picker so one file in data/assets/ serves every avatar
  *  without a duplicate upload (the manifest stores its absolute web path). */
-function FileField({ label, kind, packKey, value, accept, onUploaded, onClear, library }) {
+function FileField({ label, title, kind, packKey, value, accept, onUploaded, onClear, library }) {
     const ref = useRef(null);
     const { upload, uploading } = useUploader(packKey);
     const libraryOptions = (library || []).filter((f) => f.kind === kind);
@@ -422,7 +430,7 @@ function FileField({ label, kind, packKey, value, accept, onUploaded, onClear, l
     };
     return (
         <div>
-            {label && <label>{label}</label>}
+            {label && <label title={title}>{label}</label>}
             <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
                 <button className="btn btn-sm" disabled={uploading} onClick={() => ref.current?.click()}>
                     <i className={uploading ? "fa fa-spinner fa-spin" : "fa fa-upload"} /> {value ? _t("Replace") : _t("Upload")}
@@ -455,8 +463,9 @@ function FileField({ label, kind, packKey, value, accept, onUploaded, onClear, l
     );
 }
 
-// A look's model: a VRM, or an image (a PNG look) with its optional
-// PNGtuber frames — see web/src/services/png_puppet.js.
+// A look's model: a VRM, an iki rig (web/src/services/iki_puppet.js), or an
+// image (a PNG look) with its optional PNGtuber frames — see
+// web/src/services/png_puppet.js.
 const PNG_LOOK_FRAMES = [
     ["mouth_open", "Mouth open"],
     ["eyes_closed", "Eyes closed"],
@@ -558,7 +567,7 @@ function LookFields({ label, look, onChange, packKey, library, generate }) {
     // for another look (a removed outfit, Discard) shows that look's; only
     // an empty look remembers the pick in local state.
     const [emptyType, setType] = useState("vrm");
-    const type = look.vrm ? (isPngLook(look.vrm) ? "png" : "vrm") : emptyType;
+    const type = look.vrm ? (isPngLook(look.vrm) ? "png" : isIkiLook(look.vrm) ? "iki" : "vrm") : emptyType;
     const frames = look.frames || {};
     const setFrame = (key, fn) => {
         const next = { ...frames, [key]: fn || undefined };
@@ -573,15 +582,21 @@ function LookFields({ label, look, onChange, packKey, library, generate }) {
                 <div>
                     {label && <label>{label}</label>}
                     <select value={type}
-                            title={_t("A 3D VRM model, or a 2D image that blinks and talks with optional extra frames")}
+                            title={_t("A 3D VRM model, a rigged 2D character (Iki) that turns, emotes and moves its hair, or a 2D image that blinks and talks with optional extra frames")}
                             onChange={(ev) => { setType(ev.target.value); onChange({ vrm: "", frames: undefined }); }}>
                         <option value="vrm">{_t("3D model (VRM)")}</option>
+                        <option value="iki">{_t("2D rig (Iki)")}</option>
                         <option value="png">{_t("2D image (PNG)")}</option>
                     </select>
                 </div>
                 {type === "vrm" && (
                     <FileField library={library} label={_t("VRM")} kind="vrm" packKey={packKey}
                                value={look.vrm} accept=".vrm"
+                               onUploaded={(fn) => onChange({ vrm: fn })} />
+                )}
+                {type === "iki" && (
+                    <FileField library={library} label={_t("Iki model")} kind="iki" packKey={packKey}
+                               value={look.vrm} accept=".iki"
                                onUploaded={(fn) => onChange({ vrm: fn })} />
                 )}
             </div>
@@ -610,6 +625,15 @@ function LookFields({ label, look, onChange, packKey, library, generate }) {
 function AvatarEditor({ editing, setEditing, busy, save, cancel, dirty }) {
     const { pack_key, manifest } = editing;
     const setM = (patch) => setEditing({ ...editing, manifest: { ...manifest, ...patch } });
+    const rigGestures = useRigGestures(pack_key, manifest);
+    const hasRig = [manifest, ...(manifest.outfits || [])].some((look) => isIkiLook(look.vrm));
+    /** The user's words for when to play one; null, or the file's own, drops them. */
+    const describeRigGesture = (g, text) => {
+        const own = { ...manifest.rig_gesture_descriptions };
+        if (text === null || text === g.description) delete own[g.id];
+        else own[g.id] = text;
+        setM({ rig_gesture_descriptions: Object.keys(own).length ? own : undefined });
+    };
 
     // Shared asset library (data/assets + bundled glb/vrma) — one fetch per
     // editor open; FileFields filter it by their kind.
@@ -896,6 +920,54 @@ function AvatarEditor({ editing, setEditing, busy, save, cancel, dirty }) {
         setList("backgrounds", idx, { offset: cur });
     };
 
+    /** The one-character custom gestures: the 2D ones (`rig`, a motion file
+     *  each) or the rest (a VRMA each). */
+    const gestureRows = (rig) => (
+        (manifest.gestures || []).map((g, i) => ({ g, i }))
+            .filter(({ g }) => g.type !== "combo" && isRigGesture(g) === rig)
+            .map(({ g, i }) => isOpen("gestures", i) ? (
+            <div key={i} className="rx_agent_editor" style={{ marginTop: "0.5rem" }}>
+                <div className="rx_subrow rx_subrow--gesture">
+                    <input type="text" placeholder={_t("enum (e.g. wave_hello)")} value={g.enum || ""}
+                           title={_t("Gesture name the model calls — lowercase letters, digits and underscores, starting with a letter (e.g. wave_hello, test_1).")}
+                           onChange={(ev) => setList("gestures", i, { enum: ev.target.value })} />
+                    <FileField library={library} kind={rig ? "motion" : "vrma"} packKey={pack_key} value={g.vrma}
+                               accept={rig ? MOTION_ACCEPT : ".vrma"}
+                               onUploaded={(fn) => setList("gestures", i, { vrma: fn })} />
+                    <input type="text" placeholder={_t("Description (when to use it)")} value={g.description || ""}
+                           onChange={(ev) => setList("gestures", i, { description: ev.target.value })} />
+                    <label className="rx_check" style={{ margin: 0 }}>
+                        <input type="checkbox" checked={!!g.loop}
+                               onChange={(ev) => setList("gestures", i, { loop: ev.target.checked })} />
+                        <span>{_t("loop")}</span>
+                    </label>
+                    <button className="btn btn-sm btn-link p-0" title={_t("Remove")}
+                            onClick={() => removeItem("gestures", i)}>
+                        <i className="fa fa-trash-o" />
+                    </button>
+                </div>
+                {rowButtons}
+            </div>
+        ) : (
+            <div key={i} className="rx_memory_row">
+                <strong>{g.enum || _t("(unnamed)")}</strong>
+                <span className="rx_memory_content text-muted small">
+                    {g.vrma || _t("(none)")}
+                    {g.loop ? ` · ${_t("loop")}` : ""}
+                    {g.description ? ` · ${g.description}` : ""}
+                </span>
+                <button className="btn btn-sm btn-link p-0"
+                        onClick={() => openFor("gestures", i, g)}>
+                    {_t("Edit")}
+                </button>
+                <button className="btn btn-sm btn-link p-0" title={_t("Remove")}
+                        onClick={() => removeItem("gestures", i)}>
+                    <i className="fa fa-trash-o" />
+                </button>
+            </div>
+        ))
+    );
+
     // Combo gestures carry [x,y,z] / [yaw,pitch,roll] triples; patch one slot.
     const setVec = (key, idx, field, axis, val) => {
         const cur = ((manifest[key][idx][field]) || [0, 0, 0]).slice();
@@ -943,6 +1015,13 @@ function AvatarEditor({ editing, setEditing, busy, save, cancel, dirty }) {
                            value={manifest.vrma_idle} accept=".vrma"
                            onUploaded={(fn) => setM({ vrma_idle: fn })}
                            onClear={() => setM({ vrma_idle: "" })} />
+                {(hasRig || manifest.motion_idle) && (
+                    <FileField library={library} label={_t("2D idle animation (optional)")} kind="motion" packKey={pack_key}
+                               title={_t("What the avatar's rigged 2D looks stand on instead of the built-in idle: a Live2D motion file (.motion3.json), such as one VTube Studio records. It loops, and moves the head, the body and the arms the drawing has; the face, blinks and gaze stay the companion's.")}
+                               value={manifest.motion_idle} accept={MOTION_ACCEPT}
+                               onUploaded={(fn) => setM({ motion_idle: fn })}
+                               onClear={() => setM({ motion_idle: undefined })} />
+                )}
             </div>
             <div className="rx_row">
                 <LookFields label={_t("Main look (required)")} look={manifest} packKey={pack_key}
@@ -1010,8 +1089,24 @@ function AvatarEditor({ editing, setEditing, busy, save, cancel, dirty }) {
                     <span>{_t("Restrict built-in gestures to a whitelist")}</span>
                 </label>
                 {manifest.restrict_base_gestures && (
-                    <BaseGesturePicker value={manifest.base_gestures || ""}
-                                       onChange={(v) => setM({ base_gestures: v })} />
+                    <GesturePicker value={manifest.base_gestures || ""} gestures={GESTURES}
+                                   none={_t("Nothing picked — built-in gestures are off for this avatar.")}
+                                   add={_t("Add a built-in gesture…")} all={_t("All built-in gestures added")}
+                                   onChange={(v) => setM({ base_gestures: v })} />
+                )}
+                {rigGestures.length > 0 && (
+                    <label className="rx_check"
+                           title={_t("Offer the companion only the 2D gestures picked below: the motions that came with this avatar's rigged 2D looks. With nothing picked, they are off entirely.")}>
+                        <input type="checkbox" checked={!!manifest.restrict_rig_gestures}
+                               onChange={(ev) => setM({ restrict_rig_gestures: ev.target.checked })} />
+                        <span>{_t("Restrict 2D gestures to a whitelist")}</span>
+                    </label>
+                )}
+                {rigGestures.length > 0 && manifest.restrict_rig_gestures && (
+                    <GesturePicker value={manifest.rig_gestures || ""} gestures={rigGestures}
+                                   none={_t("Nothing picked — 2D gestures are off for this avatar.")}
+                                   add={_t("Add a 2D gesture…")} all={_t("All 2D gestures added")}
+                                   onChange={(v) => setM({ rig_gestures: v })} />
                 )}
                 <NeuralMotionDefaults value={manifest.neural_motion}
                                       onChange={(v) => setM({ neural_motion: v })} />
@@ -1080,51 +1175,35 @@ function AvatarEditor({ editing, setEditing, busy, save, cancel, dirty }) {
                 ))}
             </Section>
 
+            {/* 2D gestures: when to play each the rigs bring, over what their
+                files say, and the user's own (motion files) */}
+            {(hasRig || (manifest.gestures || []).some(isRigGesture)) && (
+                <Section title={_t("2D gestures")}
+                         onAdd={() => addItem("gestures", { enum: "", type: "rig", vrma: "", description: "", loop: false })}>
+                    <p className="text-muted small">{_t("These only play while a rigged 2D look is worn. The descriptions tell the companion when to use them. Add your own from Live2D motion files (.motion3.json), which VTube Studio can record; one named like a gesture the look came with replaces it.")}</p>
+                    {rigGestures.filter((g) => !(manifest.gestures || []).some((o) => o.enum === g.id)).map((g) => (
+                        <div key={g.id} className="rx_subrow rx_subrow--rig">
+                            <strong>{g.label}</strong>
+                            <input type="text" aria-label={g.label} placeholder={g.description || _t("Description (when to use it)")}
+                                   value={manifest.rig_gesture_descriptions?.[g.id] ?? g.description}
+                                   onChange={(ev) => describeRigGesture(g, ev.target.value)}
+                                   onBlur={(ev) => { if (!ev.target.value.trim()) describeRigGesture(g, null); }} />
+                            {g.id in (manifest.rig_gesture_descriptions || {}) && (
+                                <button className="btn btn-sm btn-link p-0" title={_t("Back to the file's own description")}
+                                        onClick={() => describeRigGesture(g, null)}>
+                                    <i className="fa fa-undo" />
+                                </button>
+                            )}
+                        </div>
+                    ))}
+                    {gestureRows(true)}
+                </Section>
+            )}
+
             {/* Gestures (solo) */}
             <Section title={_t("Custom gestures")}
                      onAdd={() => addItem("gestures", { enum: "", vrma: "", description: "", loop: false })}>
-                {(manifest.gestures || []).map((g, i) => ({ g, i }))
-                    .filter(({ g }) => g.type !== "combo")
-                    .map(({ g, i }) => isOpen("gestures", i) ? (
-                    <div key={i} className="rx_agent_editor" style={{ marginTop: "0.5rem" }}>
-                        <div className="rx_subrow rx_subrow--gesture">
-                            <input type="text" placeholder={_t("enum (e.g. wave_hello)")} value={g.enum || ""}
-                                   title={_t("Gesture name the model calls — lowercase letters, digits and underscores, starting with a letter (e.g. wave_hello, test_1).")}
-                                   onChange={(ev) => setList("gestures", i, { enum: ev.target.value })} />
-                            <FileField library={library} kind="vrma" packKey={pack_key} value={g.vrma} accept=".vrma"
-                                       onUploaded={(fn) => setList("gestures", i, { vrma: fn })} />
-                            <input type="text" placeholder={_t("Description (when to use it)")} value={g.description || ""}
-                                   onChange={(ev) => setList("gestures", i, { description: ev.target.value })} />
-                            <label className="rx_check" style={{ margin: 0 }}>
-                                <input type="checkbox" checked={!!g.loop}
-                                       onChange={(ev) => setList("gestures", i, { loop: ev.target.checked })} />
-                                <span>{_t("loop")}</span>
-                            </label>
-                            <button className="btn btn-sm btn-link p-0" title={_t("Remove")}
-                                    onClick={() => removeItem("gestures", i)}>
-                                <i className="fa fa-trash-o" />
-                            </button>
-                        </div>
-                        {rowButtons}
-                    </div>
-                ) : (
-                    <div key={i} className="rx_memory_row">
-                        <strong>{g.enum || _t("(unnamed)")}</strong>
-                        <span className="rx_memory_content text-muted small">
-                            {g.vrma || _t("(none)")}
-                            {g.loop ? ` · ${_t("loop")}` : ""}
-                            {g.description ? ` · ${g.description}` : ""}
-                        </span>
-                        <button className="btn btn-sm btn-link p-0"
-                                onClick={() => openFor("gestures", i, g)}>
-                            {_t("Edit")}
-                        </button>
-                        <button className="btn btn-sm btn-link p-0" title={_t("Remove")}
-                                onClick={() => removeItem("gestures", i)}>
-                            <i className="fa fa-trash-o" />
-                        </button>
-                    </div>
-                ))}
+                {gestureRows(false)}
             </Section>
 
             {/* Combo (two-character) gestures */}
@@ -1576,6 +1655,7 @@ function AvatarEditor({ editing, setEditing, busy, save, cancel, dirty }) {
             {tuning && (
                 <FaceTuningDialog title={tuning.title} vrmUrl={fileUrl(tuning.vrm)}
                                   idleUrl={manifest.vrma_idle ? fileUrl(manifest.vrma_idle) : null}
+                                  rigIdleUrl={manifest.motion_idle ? fileUrl(manifest.motion_idle) : null}
                                   value={tuning.value} mapValue={tuning.map} poseValue={tuning.pose}
                                   onApply={(t, map, pose) => { tuning.apply(t, map, pose); setTuning(null); }}
                                   onClose={() => setTuning(null)} />
@@ -1584,25 +1664,41 @@ function AvatarEditor({ editing, setEditing, busy, save, cancel, dirty }) {
     );
 }
 
-/** Whitelist of built-in gesture ids, stored as the manifest's
- *  comma-separated `base_gestures` string. Tag-style: a dropdown of the
- *  built-ins not yet listed adds one, each chip's × removes it. */
-function BaseGesturePicker({ value, onChange }) {
+/** The motions the avatar's rigged 2D looks bring (server/iki_looks.py), read
+ *  off their files: [{ id, label, description }], empty without one. */
+function useRigGestures(packKey, manifest) {
+    const [gestures, setGestures] = useState([]);
+    const rigs = [manifest.vrm, ...(manifest.outfits || []).map((o) => o.vrm)]
+        .filter((v) => /\.iki$/i.test(v || "")).join("\n");
+    useEffect(() => {
+        let current = true;
+        if (!rigs) { setGestures([]); return undefined; }
+        rpc("/api/avatars/rig_gestures", { pack_key: packKey, vrms: rigs.split("\n") })
+            .then((r) => { if (current) setGestures(r.gestures || []); }).catch(() => {});
+        return () => { current = false; };
+    }, [packKey, rigs]);
+    return gestures;
+}
+
+/** Whitelist of gesture ids out of `gestures`, stored as a comma-separated
+ *  string in the manifest (`base_gestures`, `rig_gestures`). Tag-style: a
+ *  dropdown of those not yet listed adds one, each chip's × removes it. */
+function GesturePicker({ value, gestures, none, add, all, onChange }) {
     // A hand-written manifest may give this as a JSON array — avatar_packs
     // ._id_list accepts either, so the editor has to as well or it throws on
     // the first render and blanks the whole avatar form.
     const raw = Array.isArray(value) ? value.join(",") : (value || "");
     const ids = raw.split(",").map((s) => s.trim()).filter(Boolean);
-    const remaining = GESTURES.filter((g) => !ids.includes(g.id));
+    const remaining = gestures.filter((g) => !ids.includes(g.id));
     const commit = (next) => onChange(next.join(","));
     return (
         <div className="rx_whitelist">
             <div className="rx_chips">
                 {ids.length === 0 && (
-                    <span className="text-muted small">{_t("Nothing picked — built-in gestures are off for this avatar.")}</span>
+                    <span className="text-muted small">{none}</span>
                 )}
                 {ids.map((id) => {
-                    const g = GESTURES.find((x) => x.id === id);
+                    const g = gestures.find((x) => x.id === id);
                     return (
                         <span key={id} className="rx_chip">
                             {g ? _t(g.label) : id}
@@ -1615,7 +1711,7 @@ function BaseGesturePicker({ value, onChange }) {
             </div>
             <select className="rx_whitelist_add" value="" disabled={!remaining.length}
                     onChange={(ev) => { if (ev.target.value) commit([...ids, ev.target.value]); }}>
-                <option value="">{remaining.length ? _t("Add a built-in gesture…") : _t("All built-in gestures added")}</option>
+                <option value="">{remaining.length ? add : all}</option>
                 {remaining.map((g) => (
                     <option key={g.id} value={g.id}>{_t(g.label)} ({g.id}){g.loop ? " · " + _t("loops") : ""}</option>
                 ))}

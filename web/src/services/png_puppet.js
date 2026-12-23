@@ -240,6 +240,33 @@ class PngPuppet extends VRM {
     }
 }
 
+/** The skeleton and the empty expression slots a 2D look stands on, added
+ *  to its scene: { humanoid, expressionManager } (a PNG look's here, an iki
+ *  rig's in iki_puppet.js). */
+export function puppetRig(scene) {
+    // Skeleton: plain nodes, nothing skinned to them.
+    const nodes = {};
+    for (const [name, parent, pos] of BONES) {
+        const node = new THREE.Object3D();
+        node.name = `PngLook_${name}`;
+        node.position.fromArray(pos);
+        (parent ? nodes[parent] : scene).add(node);
+        nodes[name] = node;
+    }
+    const humanoid = new VRMHumanoid(
+        Object.fromEntries(Object.entries(nodes).map(([name, node]) => [name, { node }])),
+    );
+    scene.add(humanoid.normalizedHumanBonesRoot);
+
+    const expressionManager = new VRMExpressionManager();
+    for (const name of EXPRESSIONS) {
+        const exp = new VRMExpression(name);
+        scene.add(exp);
+        expressionManager.registerExpression(exp);
+    }
+    return { humanoid, expressionManager };
+}
+
 /**
  * Build the gltf-shaped object the VRM loaders return ({scene, userData:
  * {vrm}, animations}) for a PNG look, so the base avatar, peers and combo
@@ -291,27 +318,7 @@ export async function loadPngLook(url, camera) {
     make(base, "base");
     PNG_FRAMES.forEach((key, i) => { if (extra[i]) make(extra[i], key); });
 
-    // Skeleton: plain nodes, nothing skinned to them.
-    const nodes = {};
-    for (const [name, parent, pos] of BONES) {
-        const node = new THREE.Object3D();
-        node.name = `PngLook_${name}`;
-        node.position.fromArray(pos);
-        (parent ? nodes[parent] : scene).add(node);
-        nodes[name] = node;
-    }
-    const humanoid = new VRMHumanoid(
-        Object.fromEntries(Object.entries(nodes).map(([name, node]) => [name, { node }])),
-    );
-    scene.add(humanoid.normalizedHumanBonesRoot);
-
-    const expressionManager = new VRMExpressionManager();
-    for (const name of EXPRESSIONS) {
-        const exp = new VRMExpression(name);
-        scene.add(exp);
-        expressionManager.registerExpression(exp);
-    }
-
+    const { humanoid, expressionManager } = puppetRig(scene);
     const vrm = new PngPuppet({
         scene,
         humanoid,

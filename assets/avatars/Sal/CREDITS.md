@@ -16,3 +16,9 @@ http://creativecommons.org/licenses/by/4.0/
 
 "Hearth" by Rest You Sleeping Giant (freemusicarchive.org), licensed under
 CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+
+## 2D look
+
+`sal_2d_bare.iki` was drawn for Rexclaw with Google's Gemini image model
+(`gemini-nano-banana-3`) after Sal's 3D look, and rigged for
+[Iki](https://github.com/zeikar/iki). It holds no 3D model data.

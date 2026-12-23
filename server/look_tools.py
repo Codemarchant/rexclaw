@@ -25,7 +25,7 @@ import json
 import logging
 import threading
 
-from . import avatar_packs, languages, png_looks, store
+from . import avatar_packs, iki_looks, languages, png_looks, store
 from .db import get_config
 from .errors import UserError
 
@@ -212,6 +212,10 @@ def build_create_outfit_tool(con, agent, config):
     if not av:
         return None
     flat = "" if avatar_packs.is_png_look(av['vrm_path']) else (
+        " Your rigged 2D model can't change clothes, so in a new outfit you "
+        "appear as a simpler picture of yourself that only blinks and talks; "
+        "change_outfit back to one of your other outfits returns you to it."
+    ) if iki_looks.is_iki_look(av['vrm_path']) else (
         " Your 3D model can't change clothes, so in a new outfit you appear "
         "as a drawn 2D picture of yourself; change_outfit back to one of "
         "your other outfits returns you to 3D.")

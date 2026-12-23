@@ -15,6 +15,7 @@ import AvatarCanvas from "./AvatarCanvas.jsx";
 import Transcript from "./Transcript.jsx";
 import StagePanel from "./StagePanel.jsx";
 import NeuralMotionSection from "./NeuralMotionSection.jsx";
+import { playsInOutfit } from "../lib/rig_gestures";
 import { neuralMotion } from "../services/neural_motion/neural_motion_service";
 import KaraokeOverlay from "./KaraokeOverlay.jsx";
 import { CAPTION_SIZES, LiveCaptions } from "./Captions.jsx";
@@ -34,7 +35,7 @@ import ShareButton from "./ShareButton.jsx";
 import { localShareActions, localShareState } from "./SharePanel.jsx";
 import { VIEW_CONTROLS_CHANNEL, avatarControlsState, runAvatarControl } from "../services/controls_link";
 import { refreshStoredOutfit, storeOutfitPref, storedOutfit } from "../lib/outfit_pref";
-import { AMBIENCE_OPTIONS, ART_STYLE_OPTIONS, EFFECTS_PRESET_OPTIONS, LIGHTING_PRESET_OPTIONS, useRenderPrefs } from "../lib/render_prefs";
+import { AMBIENCE_OPTIONS, ART_STYLE_OPTIONS, EFFECTS_PRESET_OPTIONS, LIGHTING_PRESET_OPTIONS, LIPSYNC_OPTIONS, useRenderPrefs } from "../lib/render_prefs";
 import {
     backgroundPickerEntries as pickerEntries,
     currentBackgroundKey as pickerCurrentKey,
@@ -1288,7 +1289,9 @@ export default function VoiceView({ active = true }) {
         avatarRenderer.setOutfit(outfit?.vrm_url || avatar.vrm_url, avatar.vrma_idle_url || null)
             .catch((e) => console.error("[voice] outfit re-sync failed", e));
     };
-    const customGestures = (currentAgent?.avatar?.custom_gestures || []).filter((g) => g.vrma_url);
+    // A rigged 2D look's own motions are only there while it is worn.
+    const customGestures = (currentAgent?.avatar?.custom_gestures || []).filter((g) => g.vrma_url
+        && playsInOutfit(g, sv.selectedOutfitId));
     // Built-ins filtered by the avatar's whitelist — the same rule the
     // server applies to the companion's play_gesture enum: unrestricted =
     // all, restricted = only `base_gestures` (possibly none).
@@ -1310,7 +1313,7 @@ export default function VoiceView({ active = true }) {
             return [...builtin, ...custom];
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentAgent]);
+    }, [currentAgent, sv.selectedOutfitId]);
 
     // Background picker (shared with the mascot settings window —
     // lib/background_picker): the avatar's backgrounds plus the newest
@@ -1416,7 +1419,7 @@ export default function VoiceView({ active = true }) {
         // the mascot pop-out all hydrate with this outfit.
         storeOutfitPref(currentAgent, id);
         // Mid-call: a silent note so the companion knows what they now wear.
-        voice.noteOutfitChange?.(outfit.name, { isMain: id === 0 });
+        voice.noteOutfitChange?.(outfit.name, { id });
         avatarRenderer.setOutfit(outfit.vrm_url, avatar?.vrma_idle_url || null).catch((e) => {
             console.error("[voice] outfit load failed", e);
         });
@@ -1949,6 +1952,16 @@ export default function VoiceView({ active = true }) {
                                 </label>
                             </div>
                             <div className="o_voice_full_settings_row">
+                                <label htmlFor="rx_fv_lipsync">{_t("Lip sync")}</label>
+                                <select id="rx_fv_lipsync" value={renderPrefs.lipsync}
+                                        title={_t("Which sounds their mouth shapes. Voice matching compares the voice with recorded vowels and picks the right one far more often; Classic goes by the loudest pitches. Voice matching needs this app opened on this computer or over https, and falls back to Classic otherwise.")}
+                                        onChange={(ev) => updateRenderPrefs({ lipsync: ev.target.value })}>
+                                    {LIPSYNC_OPTIONS.map(([id, label]) => (
+                                        <option key={id} value={id}>{_t(label)}</option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div className="o_voice_full_settings_row">
                                 <input id="rx_fv_touch" type="checkbox" checked={!!renderPrefs.touch}
                                        onChange={(ev) => updateRenderPrefs({ touch: ev.target.checked })} />
                                 <label htmlFor="rx_fv_touch"
@@ -2023,11 +2036,13 @@ export default function VoiceView({ active = true }) {
                                 ))}
                             </div>
                         </div>
-                        {customGestures.length > 0 && (
-                            <div className="o_voice_full_settings_section">
-                                <strong>{_t("Custom Gestures")}</strong>
+                        {[["Custom Gestures", customGestures.filter((g) => !g.rig_outfits)],
+                          ["2D gestures", customGestures.filter((g) => g.rig_outfits)]]
+                            .filter(([, list]) => list.length > 0).map(([title, list]) => (
+                            <div key={title} className="o_voice_full_settings_section">
+                                <strong>{_t(title)}</strong>
                                 <div className="o_voice_full_settings_grid">
-                                    {customGestures.map((g) => (
+                                    {list.map((g) => (
                                         <button key={g.id} className="btn btn-sm btn-outline-light"
                                                 onClick={() => triggerCustomGesture(g)}
                                                 title={(g.type === "combo" ? `${g.name} ${_t("(combo)")}` : g.name) + (g.loop ? " " + _t("(loops)") : "")}>
@@ -2037,7 +2052,7 @@ export default function VoiceView({ active = true }) {
                                     ))}
                                 </div>
                             </div>
-                        )}
+                        ))}
                         {(libraryGestures || []).length > 0 && (
                             <div className="o_voice_full_settings_section">
                                 <strong>{_t("Library animations")}</strong>

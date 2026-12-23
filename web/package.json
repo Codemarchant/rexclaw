@@ -11,6 +11,8 @@
   "dependencies": {
     "@emoji-mart/data": "^1.2.1",
     "@emoji-mart/react": "^1.1.1",
+    "@ikijs/engine": "^0.16.0",
+    "@ikijs/format": "^0.15.0",
     "@mediapipe/tasks-vision": "^1.2.3",
     "@mochiya/three-liltoon": "^0.1.9",
     "@pixiv/three-vrm": "3.5.5",
@@ -21,7 +23,8 @@
     "react-dom": "^18.3.1",
     "three": "^0.185.1",
     "three-pathfinding": "^1.3.0",
-    "vosk-browser": "^0.0.8"
+    "vosk-browser": "^0.0.8",
+    "wlipsync": "1.3.1"
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",

@@ -823,6 +823,7 @@ body {
     // the columns line up across rows so the section reads as a table.
     .rx_subrow--outfit,
     .rx_subrow--gesture,
+    .rx_subrow--rig,
     .rx_subrow--bg {
         display: grid;
         align-items: center;
@@ -834,6 +835,7 @@ body {
     // Outfit: name, description, remove — its model fields sit on a row below.
     .rx_subrow--outfit  { grid-template-columns: minmax(8rem, 13rem) minmax(0, 1fr) max-content; }
     .rx_subrow--gesture { grid-template-columns: minmax(8rem, 12rem) minmax(16rem, 2fr) minmax(0, 3fr) max-content max-content; }
+    .rx_subrow--rig { grid-template-columns: minmax(6rem, 10rem) minmax(0, 1fr) 1.5rem; }
     .rx_subrow--bg      {
         grid-template-columns: minmax(7rem, 11rem) max-content minmax(0, 1fr) max-content max-content;
         row-gap: 0.35rem;

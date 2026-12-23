@@ -19,6 +19,7 @@
 
 # Never let git touch binary content.
 *.vrm  binary
+*.iki  binary
 *.vrma binary
 *.glb  binary
 *.png  binary

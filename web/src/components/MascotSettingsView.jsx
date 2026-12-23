@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { rpc } from "../lib/rpc";
 import { _t } from "../lib/i18n";
 import { MASCOT_SETTINGS_CHANNEL, MASCOT_SIZES } from "../lib/mascot_link";
-import { AMBIENCE_OPTIONS, ART_STYLE_OPTIONS, EFFECTS_PRESET_OPTIONS, LIGHTING_PRESET_OPTIONS, useRenderPrefs } from "../lib/render_prefs";
+import { AMBIENCE_OPTIONS, ART_STYLE_OPTIONS, EFFECTS_PRESET_OPTIONS, LIGHTING_PRESET_OPTIONS, LIPSYNC_OPTIONS, useRenderPrefs } from "../lib/render_prefs";
 import { EMOTIONS, GESTURES } from "../models/avatar_catalog";
 import { CAPTION_HOLD_OPTIONS, useCaptionPrefs } from "../lib/caption_prefs";
 import { CAPTION_SIZES } from "./Captions.jsx";
@@ -637,6 +637,16 @@ export default function MascotSettingsView({ surface = "mascot" }) {
                             </select>
                         </div>
                         <div className="rx_mascot_set_item">
+                            <label htmlFor="rx_ms_lipsync">{_t("Lip sync")}</label>
+                            <select id="rx_ms_lipsync" value={renderPrefs.lipsync}
+                                    title={_t("Which sounds their mouth shapes. Voice matching compares the voice with recorded vowels and picks the right one far more often; Classic goes by the loudest pitches. Voice matching needs this app opened on this computer or over https, and falls back to Classic otherwise.")}
+                                    onChange={(ev) => updateRenderPrefs({ lipsync: ev.target.value })}>
+                                {LIPSYNC_OPTIONS.map(([id, label]) => (
+                                    <option key={id} value={id}>{_t(label)}</option>
+                                ))}
+                            </select>
+                        </div>
+                        <div className="rx_mascot_set_item">
                             <label htmlFor="rx_ms_ambience">{_t("Ambience")}</label>
                             <select id="rx_ms_ambience" value={renderPrefs.ambience}
                                     onChange={(ev) => updateRenderPrefs({ ambience: ev.target.value })}>
@@ -868,12 +878,14 @@ export default function MascotSettingsView({ surface = "mascot" }) {
                             </div>
                         </fieldset>
                     </section>
-                    {alive && (mascot?.customGestures || []).length > 0 && (
-                        <section>
-                            <h3><i className="fa fa-star-o" /> {_t("Custom Gestures")}</h3>
+                    {alive && [["Custom Gestures", (mascot?.customGestures || []).filter((g) => !g.rig)],
+                               ["2D gestures", (mascot?.customGestures || []).filter((g) => g.rig)]]
+                        .filter(([, list]) => list.length > 0).map(([title, list]) => (
+                        <section key={title}>
+                            <h3><i className="fa fa-star-o" /> {_t(title)}</h3>
                             <fieldset disabled={!alive}>
                                 <div className="rx_mascot_set_grid">
-                                    {mascot.customGestures.map((g) => (
+                                    {list.map((g) => (
                                         <button key={g.id} className="btn btn-sm btn-light"
                                                 title={(g.type === "combo" ? `${g.name} ${_t("(combo)")}` : g.name)
                                                     + (g.loop ? " " + _t("(loops)") : "")}
@@ -885,7 +897,7 @@ export default function MascotSettingsView({ surface = "mascot" }) {
                                 </div>
                             </fieldset>
                         </section>
-                    )}
+                    ))}
                     {(libraryGestures || []).length > 0 && (
                         <section>
                             <h3><i className="fa fa-folder-open-o" /> {_t("Library animations")}</h3>

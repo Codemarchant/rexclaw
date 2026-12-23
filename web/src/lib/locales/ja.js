@@ -154,6 +154,7 @@ export const JA = {
   "Emotions": "感情",
   "Gestures": "ジェスチャー",
   "Custom Gestures": "カスタムジェスチャー",
+  "2D gestures": "2D ジェスチャー",
   "(combo)": "（コンボ）",
   "(loops)": "（ループ）",
   "Outfit": "衣装",
@@ -2635,6 +2636,19 @@ export const JA = {
     "何も選ばれていません — このアバターでは組み込みジェスチャーはオフです。",
   "Add a built-in gesture…": "組み込みジェスチャーを追加…",
   "All built-in gestures added": "組み込みジェスチャーはすべて追加済みです",
+  "Restrict 2D gestures to a whitelist": "2D ジェスチャーをホワイトリストに限定する",
+  "Offer the companion only the 2D gestures picked below: the motions that came with this avatar's rigged 2D looks. With nothing picked, they are off entirely.":
+    "下で選んだ 2D ジェスチャー（このアバターのリグ付き 2D ルックに付属するモーション）だけをコンパニオンに提供します。何も選ばない場合は完全にオフになります。",
+  "Nothing picked — 2D gestures are off for this avatar.":
+    "何も選ばれていません — このアバターでは 2D ジェスチャーはオフです。",
+  "Add a 2D gesture…": "2D ジェスチャーを追加…",
+  "All 2D gestures added": "2D ジェスチャーはすべて追加済みです",
+  "These only play while a rigged 2D look is worn. The descriptions tell the companion when to use them. Add your own from Live2D motion files (.motion3.json), which VTube Studio can record; one named like a gesture the look came with replaces it.":
+    "リグ付き 2D ルックを着ているあいだだけ再生されます。説明は、いつ使うかをコンパニオンに伝えます。Live2D のモーションファイル（.motion3.json。VTube Studio で録画できます）から自分のものを追加できます。ルックに付属するジェスチャーと同じ名前にすると、そちらと置き換わります。",
+  "Back to the file's own description": "ファイル内の説明に戻す",
+  "2D idle animation (optional)": "2D 待機アニメーション（任意）",
+  "What the avatar's rigged 2D looks stand on instead of the built-in idle: a Live2D motion file (.motion3.json), such as one VTube Studio records. It loops, and moves the head, the body and the arms the drawing has; the face, blinks and gaze stay the companion's.":
+    "アバターのリグ付き 2D ルックが、内蔵の待機モーションの代わりに使う Live2D のモーションファイル（.motion3.json）です。VTube Studio で録画したものなどが使えます。ループ再生され、頭と体、絵にある腕を動かします。表情・まばたき・視線はコンパニオンのままです。",
 
   // ── Settings: Decision model ──────────────────────────────────────────
   "Decision model": "判断モデル",
@@ -3677,6 +3691,7 @@ export const JA = {
   "no weights": "重みなし",
   "Weights go in %s": "重みファイルの置き場所：%s",
   "Test with a speech file": "音声ファイルでテスト",
+  "Play a sample": "サンプルを再生",
   "No default": "既定なし",
   "not installed": "未インストール",
   "Taken when switching to a companion with this avatar; the voice view's Neural body motion controls can change it after.":
@@ -3686,8 +3701,66 @@ export const JA = {
 
   // ── 2D PNG looks, create_outfit / create_character ─────────────────────
   // Avatar editor: a look's model and its generation
-  "A 3D VRM model, or a 2D image that blinks and talks with optional extra frames":
-    "3D の VRM モデル、またはまばたきして話す 2D 画像（追加フレームは任意）",
+  "A 3D VRM model, a rigged 2D character (Iki) that turns, emotes and moves its hair, or a 2D image that blinks and talks with optional extra frames":
+    "3D の VRM モデル、向きや表情が変わり髪が揺れるリグ付き 2D キャラクター（Iki）、またはまばたきして話す 2D 画像（追加フレームは任意）",
+  "2D rig (Iki)":
+    "2D リグ（Iki）",
+  "Lip sync":
+    "リップシンク",
+  "Voice matching":
+    "声の照合",
+  "Classic":
+    "クラシック",
+  "Which sounds their mouth shapes. Voice matching compares the voice with recorded vowels and picks the right one far more often; Classic goes by the loudest pitches. Voice matching needs this app opened on this computer or over https, and falls back to Classic otherwise.":
+    "口がどの音の形になるかの決め方です。「声の照合」は録音された母音と声を比べ、正しい母音をずっと高い割合で選びます。「クラシック」は強い音の高さから推定します。「声の照合」はこのパソコンで開いたとき、または https のときに使え、それ以外ではクラシックになります。",
+  "MIT, Noeri Huisman, after hecomi's uLipSync. Hears which vowel is spoken, for the lip sync. The voice profile comes from AIRI (MIT).":
+    "MIT、Noeri Huisman（hecomi の uLipSync を移植）。リップシンクのために話された母音を聞き分けます。音声プロファイルは AIRI（MIT）のものです。",
+  "Show":
+    "表示",
+  "Whole figure":
+    "全身",
+  "Waist up":
+    "腰から上",
+  "How much of a full-length drawing is on screen. Waist up leaves the legs out, so the full-body view and gestures don't zoom out as far.":
+    "全身が描かれたキャラクターをどこまで表示するかです。「腰から上」では脚を表示しないので、全身表示やジェスチャーのときにカメラがあまり引きません。",
+  "Idle movement":
+    "待機中の動き",
+  "Calm":
+    "落ち着いた",
+  "Poised":
+    "おしとやか",
+  "Lively":
+    "いきいき",
+  "Its own idle animation":
+    "専用の待機アニメーション",
+  "Same as 3D models":
+    "3D モデルと同じ",
+  "How the character moves while it only stands and talks. Calm sways and looks around, the body following the head; Lively hardly keeps still, more so while talking; Poised moves little and slowly; the 3D one is the movement VRM models get, body motion model included.":
+    "立って話しているだけのときの動き方です。「落ち着いた」はゆっくり揺れて周りを見回し、体が頭についていきます。「いきいき」はほとんどじっとせず、話しているあいだはさらによく動きます。「おしとやか」は小さくゆっくり動きます。「3D モデルと同じ」は VRM モデルと同じ動き（ボディモーションモデルを含む）です。",
+  "Iki model":
+    "Iki モデル",
+  "Head turns":
+    "頭の動き",
+  "How far the drawn head turns, nods and tilts with the companion's movement. Lower it if the face stretches or a gap opens at the hair.":
+    "コンパニオンの動きに合わせて、絵の頭がどれだけ向きを変え、うなずき、傾くか。顔が伸びたり髪に隙間ができたりするときは下げてください。",
+  "Body sway":
+    "体の揺れ",
+  "How far the drawn body and arms lean and sway with the companion's movement.":
+    "コンパニオンの動きに合わせて、絵の体と腕がどれだけ傾き、揺れるか。",
+  "What each emotion the companion sets for itself shows on this rig.":
+    "コンパニオンが自分で選ぶ感情ごとに、このリグが見せる表情です。",
+  "Expression for each emotion":
+    "感情ごとの表情",
+  "The rig's own":
+    "リグ独自の表情とモーション",
+  "Drawn into the rig by its author. The companion can play the motions as gestures.":
+    "リグの作者が用意したものです。モーションはコンパニオンがジェスチャーとして使えます。",
+  "The rig's own brows, eyes and mouth.":
+    "リグ自身の眉・目・口。",
+  "How strongly each part of the face moves on this rig. 1 is the strength it was drawn for. Play a part, a feeling or a gesture to see it; the sliders it uses light up.":
+    "このリグで顔の各パーツがどれだけ強く動くか。1 が作られたときの強さです。パーツや感情、ジェスチャーを再生すると確認でき、使われるスライダーが光ります。",
+  "MIT, Zeikar. Plays the rigged 2D avatars (.iki).":
+    "MIT、Zeikar。リグ付き 2D アバター（.iki）の再生。",
   "3D model (VRM)": "3D モデル（VRM）",
   "2D image (PNG)": "2D 画像（PNG）",
   "VRM": "VRM",

@@ -1,11 +1,22 @@
+import { loadRenderPrefs, onRenderPrefsChange } from "../lib/render_prefs";
 
 /**
  * Audio-driven viseme lipsync.
  *
- * Approach: with the Realtime API we receive raw audio (no phoneme stream), so
- * we estimate vowel weights from formants F1/F2 and overall RMS. The mapping
- * is deliberately coarse — "looks like talking" rather than phonetically
- * accurate, which is good enough at the latency the avatar runs at.
+ * We receive raw audio (no phoneme stream), so which vowel the mouth shapes is
+ * worked out from the sound, by one of two detectors (render_prefs `lipsync`):
+ *
+ *   voice    — wLipSync (MIT, github.com/mrxz/wlipsync, a port of hecomi's
+ *              uLipSync): each moment's MFCCs, the timbre of the voice,
+ *              against recorded samples of A I U E O and S. The profile
+ *              (lipsync_profile.json) and what is made of its answers are
+ *              moeru-ai/airi's (MIT). Needs an AudioWorklet: a page served
+ *              over plain http from another machine has none.
+ *   formants — the two strongest peaks where F1 and F2 lie, against textbook
+ *              vowels. Coarse, and what runs until the other is ready or
+ *              where it can't be.
+ *
+ * How far the mouth opens follows the loudness with either.
  *
  * Multi-agent calls: each live agent connection owns an independent
  * LipsyncChannel (created via createChannel()) with its own AnalyserNode on
@@ -33,6 +44,38 @@ const SILENCE_HANGOVER_MS = 160;
 const LIP_ATTACK_RATE = 50;
 const LIP_RELEASE_RATE = 30;
 
+// wLipSync's own easing of its answers (s). Ours follows it, so its default
+// (0.05) would have the mouth trail the voice twice.
+const DETECTOR_SMOOTH_S = 0.02;
+// The fastest audio (Hz) wLipSync 1.3.1 takes: at 88200 and up its WASM reads
+// out of bounds and never answers, which left the mouth shut.
+const DETECTOR_MAX_RATE = 48000;
+const DETECTOR_VISEMES = { A: "aa", I: "ih", U: "ou", E: "ee", O: "oh", S: "ih" };
+
+// The library in its parts, fetched once: its one-file build awaits at the top
+// level, which the browsers this app is built for don't all take.
+let detector = null;
+function loadDetector() {
+    detector ||= Promise.all([
+        import("wlipsync/wlipsync.js"), import("wlipsync/audio-processor.js?raw"),
+        import("wlipsync/wlipsync.wasm?url"), import("./lipsync_profile.json"),
+    ]).then(async ([lib, processor, wasm, profile]) => ({
+        Node: lib.WLipSyncAudioNode,
+        processor: URL.createObjectURL(new Blob([processor.default], { type: "text/javascript" })),
+        wasm: await WebAssembly.compile(await (await fetch(wasm.default)).arrayBuffer()),
+        profile: profile.default,
+    })).catch((e) => { detector = null; throw e; });
+    return detector;
+}
+
+const prepared = new WeakMap();     // AudioContext → its worklet, registered once
+async function detectorNode(context) {
+    const { Node, processor, wasm, profile } = await loadDetector();
+    if (!prepared.has(context)) prepared.set(context, context.audioWorklet.addModule(processor));
+    await prepared.get(context);
+    return new Node(context, profile, wasm);
+}
+
 class LipsyncChannel {
     constructor(service) {
         this.service = service;
@@ -46,6 +89,35 @@ class LipsyncChannel {
         this._lastTickAt = 0;       // ms timestamp of previous tick (for dt)
         this._lastActiveAt = 0;     // ms timestamp of last above-floor frame (silence hangover)
         this._listeners = new Set();
+        this.node = null;           // wLipSync's, once it runs on this channel
+    }
+
+    /** Put the detector the user picked on the source, or take it off. */
+    async _useDetector() {
+        const source = this._source;
+        const want = this.connected && this.service.engine === "voice";
+        if (!want) {
+            this._dropDetector();
+            return;
+        }
+        if (this.node || !source || !source.context.audioWorklet) return;
+        if (source.context.sampleRate > DETECTOR_MAX_RATE) return;
+        try {
+            const node = await detectorNode(source.context);
+            // Detached, moved or switched off while it loaded.
+            if (this._source !== source || this.node || this.service.engine !== "voice") return;
+            node.smoothness = DETECTOR_SMOOTH_S;
+            source.connect(node);
+            this.node = node;
+        } catch (e) {
+            console.warn("[voice] lipsync: no voice detector, staying with formants", e);
+        }
+    }
+
+    _dropDetector() {
+        if (!this.node) return;
+        try { this._source?.disconnect(this.node); } catch (e) { /* already apart */ }
+        this.node = null;
     }
 
     /** Tap an AnalyserNode off the given gain node. The gain node's own
@@ -62,6 +134,8 @@ class LipsyncChannel {
             this.freqBuffer = new Float32Array(this.analyser.frequencyBinCount);
             gainNode.connect(this.analyser);
             this.connected = true;
+            this._source = gainNode;
+            this._useDetector();
             this._lastTickAt = 0;
             this.service._ensureLoop();
         } catch (e) {
@@ -73,6 +147,8 @@ class LipsyncChannel {
      *  (its context may be closing anyway). */
     detach() {
         this.connected = false;
+        this._dropDetector();
+        this._source = null;
         if (this.analyser) {
             try { this.analyser.disconnect(); } catch (e) { /* swallow */ }
         }
@@ -137,12 +213,18 @@ class LipsyncChannel {
             target = { aa: 0, ih: 0, ou: 0, ee: 0, oh: 0 };
             intensityTarget = 0;
         } else {
+            intensityTarget = rawIntensity;
+        }
+        // The detector's answer once it has given one: until then, or if its
+        // WASM never starts, the formants'.
+        if (!silent && this.node?.lastTimestamp) {
+            target = this._voiceToVowels(rawIntensity);
+        } else if (!silent) {
             const sampleRate = this.audioContext.sampleRate;
             const binHz = sampleRate / this.analyser.fftSize;
             const f1 = this._findPeakHz(200, 1000, binHz);
             const f2 = this._findPeakHz(800, 2800, binHz);
             target = this._formantToVowels(f1, f2, rawIntensity);
-            intensityTarget = rawIntensity;
         }
 
         // Asymmetric, frame-rate-independent smoothing: faster attack,
@@ -175,6 +257,21 @@ class LipsyncChannel {
             }
         }
         return peakBin * binHz;
+    }
+
+    /** wLipSync's answer → vowel weights: its two best, as airi's
+     *  vowel-driver.ts takes them (0.7 and 0.35 at the most, the second at
+     *  0.6 of its own), by the loudness the other detector goes by. */
+    _voiceToVowels(intensity) {
+        const weights = { aa: 0, ee: 0, ou: 0, ih: 0, oh: 0 };
+        for (const [name, vowel] of Object.entries(DETECTOR_VISEMES)) {
+            weights[vowel] = Math.max(weights[vowel], (this.node.weights[name] || 0) * intensity);
+        }
+        const [first, second] = Object.entries(weights).sort((a, b) => b[1] - a[1]);
+        const out = { aa: 0, ee: 0, ou: 0, ih: 0, oh: 0 };
+        out[first[0]] = Math.min(0.7, first[1]);
+        out[second[0]] = Math.min(0.35, second[1] * 0.6);
+        return out;
     }
 
     /**
@@ -218,6 +315,12 @@ class LipsyncService {
         this.replayMode = false;
         this._channels = new Set();
         this._rafHandle = null;
+        this.engine = loadRenderPrefs().lipsync;
+        onRenderPrefsChange((p) => {
+            if (p.lipsync === this.engine) return;
+            this.engine = p.lipsync;
+            for (const ch of this._channels) ch._useDetector();
+        });
     }
 
     /** Allocate an independent analysis channel. The caller attaches it to a

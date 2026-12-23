@@ -39,7 +39,7 @@ import {
     emotionDecayEnabled,
     emotionSettleTarget,
 } from "../models/avatar_catalog";
-import { IdleMotion, IDLE_EVENTS } from "./idle_motion";
+import { GAZE_AMP, IdleMotion, IDLE_EVENTS } from "./idle_motion";
 import { IdlePose } from "./idle_pose";
 import { FaceMotion } from "./face_motion";
 import { FootIk } from "./neural_motion/foot_ik";
@@ -53,6 +53,8 @@ import { PortalStage, backgroundKey } from "./background_portal";
 import { RoomNavMesh } from "./room_navmesh";
 import { FaceViewer } from "./face_viewer";
 import { applyEyelids, restoreSpringRest, startVrmExtras, takeSpringRest } from "./vrm_extras";
+import { isMotionFile } from "./motion_file";
+import { isIkiLook, isRigMotion, loadIkiLook, rigGestureUrl, rigMotionNames } from "./iki_puppet";
 import { isPngLook, loadPngLook } from "./png_puppet";
 
 // Kept async + memoized so the renderer code below stays identical to the
@@ -1208,6 +1210,8 @@ class AvatarRenderer {
     async _loadVrmGltf(url) {
         // A PNG look: an image on a card, rigged as a minimal VRM (png_puppet.js).
         if (isPngLook(url)) return loadPngLook(url, this.camera);
+        // An iki look: a rigged 2D character on a card, likewise (iki_puppet.js).
+        if (isIkiLook(url)) return loadIkiLook(url, this.camera);
         const { THREE, VRMLoaderPlugin, VRMAnimationLoaderPlugin } = this.libs;
         const res = await fetch(url);
         if (!res.ok) throw new Error(`VRM fetch failed (${res.status}): ${url}`);
@@ -1340,6 +1344,15 @@ class AvatarRenderer {
         this._bodyScan = undefined;
         this._hipSpots = undefined;
         this._idleOn = undefined;   // the new look's idle event switches, told on its first idle frame
+        if (vrm.isRigLook) {
+            vrm.tuning = (id, dflt) => this.poseTuning(id, this, dflt);
+            // Whole figure or waist up, switched while on screen.
+            vrm.onFigure = ({ bottom, top }) => {
+                this._meshBottomY = bottom;
+                this._meshTopY = top;
+                this._applyCameraPreset();
+            };
+        }
         this.mixer = new THREE.AnimationMixer(vrm.scene);
 
         // Wire look-at if the VRM has a lookAt module.
@@ -1493,7 +1506,15 @@ class AvatarRenderer {
      *  standing where the clip ended instead of easing back to where it
      *  started — see _commitTravel. Only honoured inside a 3D scene. */
     async playGesture(url, { loop = false, auto = false, keepTravel = false, toy = false } = {}) {
+        // Asked for right after changing into the look it belongs to.
+        if (isRigMotion(url) && this._loadingVrmPromise) {
+            try { await this._loadingVrmPromise; } catch (e) { /* logged by setOutfit's caller */ }
+        }
         if (!this.vrm || !this.mixer || !url) return;
+        // A spin or a flip is the whole drawing's on a rig.
+        if (this.vrm?.isRigLook) url = rigGestureUrl(url);
+        if (isRigMotion(url)) return this._playRigMotion(this, url, loop);
+        if (!auto) this.vrm.stopMotion?.();
         // Busy with a toy (toyBusy, set by models/toys/scene_stage.js): the
         // toy routine's clips own the body; anything else would cut it off
         // mid-sip. The face still follows setEmotion.
@@ -1614,6 +1635,7 @@ class AvatarRenderer {
         // and cancels a combo still downloading. No-op when none is active.
         this._unloadComboPartner();
         this._fadeOutBaseGesture();
+        this.vrm?.stopMotion?.();
     }
 
     /** models/tool_motion.js: a tool motion is running on the base avatar (or that peer's),
@@ -2064,6 +2086,8 @@ class AvatarRenderer {
      *  the face. Anything authored beats it: a clip, a walk, a performance
      *  or roaming owns the body, while the weight keeps easing underneath. */
     _applyNeuralMotion(actor, delta) {
+        // A drawn rig standing on its own idle (rig_idle.js) has no use for it.
+        if (actor.vrm?.isRigLook && actor.vrm.drawnIdle) return;
         const provider = this._neuralProviderOf(actor);
         if (!provider && !actor._neuralAnchor) return;
         const pose = provider?.pose();
@@ -2871,14 +2895,14 @@ class AvatarRenderer {
         await this._ensureRenderer();
         if (this._peers.get(peerId) !== peer) return;   // removed while waiting
         peer.avatarPayload = avatarPayload;
-        await this._loadPeerModel(peer, avatarPayload.vrm_url, avatarPayload.vrma_idle_url || null);
+        await (peer._modelLoad = this._loadPeerModel(peer, avatarPayload.vrm_url, avatarPayload.vrma_idle_url || null));
     }
 
     /** Swap a peer's outfit (same character, different VRM). */
     async setPeerOutfit(peerId, vrmUrl, vrmaIdleUrl = null) {
         const peer = this._peers.get(peerId);
         if (!peer || !vrmUrl) return;
-        await this._loadPeerModel(peer, vrmUrl, vrmaIdleUrl || peer.avatarPayload?.vrma_idle_url || null);
+        await (peer._modelLoad = this._loadPeerModel(peer, vrmUrl, vrmaIdleUrl || peer.avatarPayload?.vrma_idle_url || null));
     }
 
     async _loadPeerModel(peer, vrmUrl, idleUrl) {
@@ -2939,6 +2963,7 @@ class AvatarRenderer {
         peer._bodyScan = undefined;
         peer._hipSpots = undefined;
         peer._idleOn = undefined;
+        if (peer.vrm?.isRigLook) peer.vrm.tuning = (id, dflt) => this.poseTuning(id, peer, dflt);
         peer._gestureAction = null;
         peer._currentGestureUrl = null;
         peer._gestureClips.clear();
@@ -3100,9 +3125,16 @@ class AvatarRenderer {
      *  base-avatar-only (the dispatcher falls back to the solo clip). */
     async playPeerGesture(peerId, url, { loop = false, auto = false, toy = false } = {}) {
         const peer = this._peers.get(peerId);
+        if (isRigMotion(url)) {
+            try { await peer?._modelLoad; } catch (e) { /* logged by setPeerOutfit's caller */ }
+        }
         if (!peer?.vrm || !peer.mixer || !url) return;
         // Busy with a toy, as the base avatar's playGesture.
         if (peer.toyBusy && !toy) return;
+        // A spin or a flip is the whole drawing's on a rig.
+        if (peer.vrm?.isRigLook) url = rigGestureUrl(url);
+        if (isRigMotion(url)) return this._playRigMotion(peer, url, loop);
+        if (!auto) peer.vrm.stopMotion?.();
         // This peer may currently be borrowed as a combo partner — a fresh
         // gesture on it retires the whole combo first (both characters),
         // mirroring how a new base gesture replaces a running combo.
@@ -3257,6 +3289,7 @@ class AvatarRenderer {
             this._fadeOutBaseGesture();
             return;
         }
+        peer.vrm?.stopMotion?.();
         const action = peer._gestureAction;
         if (!action) return;
         const FADE_OUT = 0.5;
@@ -6388,7 +6421,8 @@ class AvatarRenderer {
             const center = (meshTopY + meshBottomY) / 2;
             const height = (meshTopY - meshBottomY) * FULL_FRAME_PADDING;
             const distance = fitWidth(FULL_FOV, Math.max(
-                FULL_MIN_DISTANCE,
+                // An iki bust is all there is of them: near enough to fill the view.
+                this.vrm?.isBust && !this._peers.size ? FACE_MIN_DISTANCE : FULL_MIN_DISTANCE,
                 height / (2 * Math.tan((FULL_FOV * Math.PI) / 360)),
             ));
             return {
@@ -6695,6 +6729,17 @@ class AvatarRenderer {
         }
         const sig = actor._idle?.sig;
         if (!sig) return;
+        // A drawn rig has an idle of its own (rig_idle.js), and takes the
+        // bones only for what is more than standing there.
+        if (actor.vrm.isRigLook) {
+            actor.vrm.setIdleFile(this._rigIdleUrl(actor));
+            actor.vrm.idleInput = {
+                sig, speak: actor._rawSpeakingIntensity,
+                gaze: { x: sig.gazeX / GAZE_AMP, y: sig.gazeY / GAZE_AMP },
+                busy: !!(actor._gestureAction?.isRunning() || actor._moving || dancing
+                    || actor._returnBlend || actor.toyBusy || actor._toolMotion),
+            };
+        }
 
         // A baked idle clip owns the bones — but it may not animate hips
         // TRANSLATION, and a library clip that carried root motion leaves its
@@ -7342,12 +7387,46 @@ class AvatarRenderer {
     poseTuning(id, actor = this, dflt = 0) {
         const t = (actor === this && this._poseTuningPreview) || this._lookFor(actor)?.pose_tuning;
         const v = t?.[id];
-        return Number.isFinite(v) || typeof v === "boolean" ? v : dflt;
+        return Number.isFinite(v) || typeof v === "boolean" || typeof v === "string" ? v : dflt;
     }
 
-    /** The tuning dialog's body values, null to go back to the saved ones. */
-    setPoseTuningPreview(tuning) {
+    /** Whether this companion has an iki look on, whose own motions can play. */
+    hasRigMotion(url, peerId = null) {
+        const vrm = (peerId === null ? this : this._peers.get(peerId))?.vrm;
+        return !!vrm?.isRigLook && (isMotionFile(url) || rigMotionNames(url).some((name) => vrm.hasMotion(name)));
+    }
+
+    /** One of an iki look's own motions, or a motion file for one, asked for
+     *  by its gesture URL: it plays on the rig, over whatever the body is
+     *  doing. Nothing to wait for on one that loops. */
+    async _playRigMotion(actor, url, loop) {
+        const vrm = actor?.vrm;
+        if (!vrm?.isRigLook) return undefined;
+        if (isMotionFile(url)) {
+            try {
+                const playing = await vrm.playFile(url, loop);
+                return loop ? undefined : playing;
+            } catch (e) {
+                console.error("[voice] 2D gesture load failed", url, e);
+                return undefined;
+            }
+        }
+        const name = rigMotionNames(url).find((n) => vrm.hasMotion(n));
+        return (name && vrm.playMotion(name)) || undefined;
+    }
+
+    /** The 2D idle file (motion3.json) the actor's avatar has, or null. */
+    _rigIdleUrl(actor) {
+        if (actor === this && this._poseTuningPreview) return this._rigIdlePreview;
+        const payload = actor === this ? this._currentAvatarPayload : actor.avatarPayload;
+        return (this._lookFor(actor) && payload.motion_idle_url) || null;
+    }
+
+    /** The tuning dialog's body values and its avatar's 2D idle file, null to
+     *  go back to the saved ones. */
+    setPoseTuningPreview(tuning, rigIdleUrl = null) {
         this._poseTuningPreview = tuning || null;
+        this._rigIdlePreview = rigIdleUrl;
     }
 
     /** The tuning dialog's ▶ for a procedural idle event (IDLE_EVENTS):
@@ -8724,6 +8803,8 @@ class AvatarRenderer {
             t.vel.lerp(s.tmp, 1 - Math.exp(-tune.velSmoothRate * delta));
         }
         t.prev.copy(t.host.position);
+        // A drawing has no spring bones: the rig answers by itself.
+        if (engaged) vrm.touch?.(t.host.position, t.vel, t.pendingTap);
         s.g.copy(t.vel).multiplyScalar(tune.windGain);
         const mag = s.g.length();
         if (mag > tune.windMax) s.g.multiplyScalar(tune.windMax / mag);

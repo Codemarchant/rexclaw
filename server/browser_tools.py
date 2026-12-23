@@ -481,6 +481,8 @@ def build_play_gesture_tool(custom_gestures, allow=None, loop_stop=False):
             "Additional gestures configured for this avatar (uploaded by the "
             "user — pick when the situation matches the description):",
         ]
+        # A rigged 2D outfit's own moves come last, under what they need.
+        outfit_moves = {}
         for g in custom_gestures:
             genum = (g.get("gesture_enum") or "").strip()
             if not genum or not store.gesture_is_playable(g):
@@ -493,11 +495,21 @@ def build_play_gesture_tool(custom_gestures, allow=None, loop_stop=False):
             )
             if g.get("loop"):
                 has_loop = True
-            extra_lines.append(f"  - '{genum}' — {desc}{combo_note}{loop_note}")
+            line = f"  - '{genum}' — {desc}{combo_note}{loop_note}"
+            if g.get("only_in"):
+                outfit_moves.setdefault(g["only_in"], []).append(line)
+            else:
+                extra_lines.append(line)
             if genum not in enum:
                 enum.append(genum)
         if len(extra_lines) > 2:  # at least one valid custom row
             description = description + "\n" + "\n".join(extra_lines)
+        for names, lines in outfit_moves.items():
+            worn = " or ".join(f'"{n}"' for n in names)
+            description += (
+                f"\n\nMoves drawn into your 2D outfit {worn}. They only exist while "
+                "you have it on; in any other outfit nothing happens, so play one of "
+                "the others:\n" + "\n".join(lines))
     # Only surface the loop-stop affordance when a looping gesture actually
     # exists for this avatar — otherwise it's noise in the enum/description.
     # (loop_stop never conjures a tool out of 'idle' alone: see `not enum`.)

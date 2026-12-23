@@ -198,6 +198,10 @@ const FACE_OWN_CLASS = {
     "angry:upper": "eye", wink: "eye",
 };
 const BROW_NAME = /brow|眉|まゆ/i;
+// An iki look (iki_puppet.js) offers one shape per channel, by this prefix:
+// the rig knows its own brows, lids and mouth, so there is nothing to find.
+const RIG_CHANNEL = "iki:";
+const rigChannel = (morph) => (morph.startsWith(RIG_CHANNEL) ? morph.slice(RIG_CHANNEL.length) : null);
 
 /** A feeling's built-in parts at a level (FACE_FEELINGS), for the tuning
  *  dialog: [{ part, arrive }] — `arrive` for the ones played once as a
@@ -894,11 +898,17 @@ export class FaceMotion {
         let wink = null;
         let gx = 0, gy = 0;
         const whole = new Set();          // shapes a `step` item switches
+        let drawn = null;                 // a 2D look's drawn eyes, the last ones asked for
         this.items = this.items.filter((it) => {
             const e = this._env(it, now);
             if (e < 0) return false;
             for (const [m, w] of Object.entries(it.shapes)) morphs[m] = Math.max(morphs[m] || 0, w * e);
-            if (it.step && e > 0) Object.keys(it.shapes).forEach((m) => whole.add(m));
+            if (it.step && e > 0) {
+                Object.keys(it.shapes).forEach((m) => {
+                    whole.add(m);
+                    if (m.startsWith("eyes: ")) drawn = m;
+                });
+            }
             for (const [n, w] of Object.entries(it.presets)) presets[n] = Math.max(presets[n] || 0, w * e);
             if (it.gaze) {
                 gx += it.gaze.x * e;
@@ -908,6 +918,8 @@ export class FaceMotion {
             if (it.wink && e > 0) (wink ||= {})[it.wink] = Math.min(1, e);
             return true;
         });
+        // One pair at a time: a peak's in place of the mood's under it.
+        if (drawn) for (const m in morphs) if (m !== drawn && m.startsWith("eyes: ")) morphs[m] = 0;
         for (const [m, v] of Object.entries(this._microStep(now, rig))) {
             morphs[m] = (morphs[m] || 0) + v;
         }
@@ -938,9 +950,12 @@ export class FaceMotion {
             // A switched shape stays whole while standing aside, and goes
             // halfway through it — eased, a star eye would lose its pupil.
             let w = Math.min(1, morphs[name] || 0) * (whole.has(name) ? (y >= 0.5 ? 1 : 0) : y);
-            if (FACE_JAW_SHAPES.has(name) || own.jaw.has(name)) w *= 1 - this.talk;
-            else if (MOUTH_SHAPE.test(name) || own.mouth.has(name)) w = Math.min(w, 1 - this.jaw);
-            if (EYE_SHAPE.test(name) || own.eye.has(name)) eyes += w;
+            // A rig's channels go by their own kind; its lids take a blink
+            // over any expression by themselves.
+            const rigKind = FACE_OWN_CLASS[rigChannel(name)];
+            if (FACE_JAW_SHAPES.has(name) || own.jaw.has(name) || rigKind === "jaw") w *= 1 - this.talk;
+            else if (MOUTH_SHAPE.test(name) || own.mouth.has(name) || rigKind === "mouth") w = Math.min(w, 1 - this.jaw);
+            if ((EYE_SHAPE.test(name) || own.eye.has(name)) && !this.r.vrm?.isRigLook) eyes += w;
             for (const [mesh, idx] of rig.morphs[name] || []) {
                 // A morph an expression binds is zeroed by vrm.update: it goes on after (applyBound).
                 if (rig.bound.get(mesh)?.has(idx)) { if (w > 0) rig.late.push([mesh, idx, w]); }
@@ -1133,7 +1148,7 @@ export class FaceMotion {
                 const own = this._own(rig, id);
                 const side = opts?.find((o) => o.side && o.side.every((m) => rig.morphs[m]))?.side;
                 for (const m of own ? Object.keys(own) : side || Object.keys(got?.shapes || {})) {
-                    if (m.startsWith("rx:")) continue;
+                    if (m.startsWith("rx:") || rigChannel(m)) continue;
                     if (!found.has(m)) found.set(m, { id: `shape:${m}`, morph: m, size: this._shapesSize(rig, { [m]: 1 }), channels: [] });
                     found.get(m).channels.push(id);
                 }
@@ -1213,6 +1228,7 @@ export class FaceMotion {
         if (!got) return null;
         const shapes = Object.keys(got.shapes);
         if (shapes.some((m) => m.startsWith("rx:"))) return { kind: "half", names: [] };
+        if (shapes.some(rigChannel)) return { kind: "rig", names: [] };
         if (shapes.length) {
             const side = FACE_ACCENTS[id]?.find((o) => o.side && o.side.every((m) => rig.morphs[m]))?.side;
             return { kind: "shapes", names: side || shapes };
@@ -1222,7 +1238,7 @@ export class FaceMotion {
 
     /** The model's morph names (not the split halves), for picking shapes. */
     morphNames() {
-        return Object.keys(this._rigFor().morphs).filter((m) => !m.startsWith("rx:")).sort();
+        return Object.keys(this._rigFor().morphs).filter((m) => !m.startsWith("rx:") && !rigChannel(m)).sort();
     }
 
     /** `_channel` before the look's tuning. `auto` ignores the look's own
@@ -1239,6 +1255,7 @@ export class FaceMotion {
             }
             return { shapes: Object.fromEntries(names.map((m) => [m, own[m] * w])), presets: {} };
         }
+        if (rig.morphs[RIG_CHANNEL + name]) return { shapes: { [RIG_CHANNEL + name]: w }, presets: {} };
         const options = FACE_ACCENTS[name] || [{ [`rx:${name}`]: 1 }];
         for (const opt of options) {
             if (opt.side) {

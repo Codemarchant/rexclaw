@@ -17,7 +17,7 @@ from fastapi import APIRouter, Body, Depends, File, Form, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 
-from .. import avatar_packs, call_music, portraits, store, transfer
+from .. import avatar_packs, call_music, iki_looks, portraits, store, transfer
 from ..errors import UserError
 from .common import db_con
 
@@ -86,8 +86,8 @@ def set_portrait(payload: dict = Body(default={}), con=Depends(db_con)):
     kind = payload.get("kind") or "face"
     if kind not in ("face", "fullbody"):
         raise UserError("kind must be 'face' or 'fullbody'.")
-    if not filename.lower().endswith(".vrm"):
-        raise UserError("Portraits belong to .vrm files.")
+    if not filename.lower().endswith(avatar_packs.RENDERED_LOOK_EXTS):
+        raise UserError("Portraits belong to 3D models and 2D rigs.")
     vrm = avatar_packs.pack_file_path(pack_key, filename)
     data = payload.get("image_data_url") or ""
     if not isinstance(data, str) or not data.startswith("data:image/png;base64,"):
@@ -196,6 +196,17 @@ def get(payload: dict = Body(default={}), con=Depends(db_con)):
             "files": avatar_packs.list_pack_files(pack_key),
             "outfit_portraits": outfit_portraits,
             "version": avatar_packs.manifest_version(pack_key)}
+
+
+@router.post("/rig_gestures")
+def rig_gestures(payload: dict = Body(default={})):
+    """The gestures the rigged 2D looks among `vrms` (manifest refs) bring,
+    for the editor's whitelist and descriptions."""
+    pack_key = payload.get("pack_key")
+    looks = [(0, "", ref if ref.startswith("/") else f"/avatars/{pack_key}/{ref}")
+             for ref in payload.get("vrms") or []]
+    return {"gestures": [{"id": g["gesture_enum"], "label": g["name"], "description": g["description"]}
+                         for g in iki_looks.gesture_dicts(looks, avatar_packs._RESERVED_GESTURES)]}
 
 
 @router.post("/save")

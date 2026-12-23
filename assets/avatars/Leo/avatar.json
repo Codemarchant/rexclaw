@@ -16,6 +16,28 @@
       "name": "Black tuxedo",
       "vrm": "leo_formal_suit.vrm",
       "description": "Classic black formal tuxedo — double-breasted black jacket with satin shawl lapels, worn over a grey waistcoat and crisp white dress shirt. A small black bow tie sits at the collar. Matching black tailored trousers and dark formal lace-up shoes complete the polished, refined look."
+    },
+    {
+      "name": "2D gothic tailcoat",
+      "vrm": "leo_2d_tailcoat.iki",
+      "description": "Drawn 2D look: a black tailcoat with gold trim, gold shoulder pieces and studded red lapels over a dark burgundy waistcoat and grey shirt, with a red cravat, black trousers with a leather thigh strap, and black shoes.",
+      "face_map": {
+        "channels": {"happy:upper": {"expression: smiling eyes": 1}},
+        "feelings": {
+          "excited": {"2": {"shapes": {"eyes: star": 1}}, "3": {"shapes": {"eyes: heart": 1}}},
+          "teasing": {"2": {"shapes": {"eyes: smug": 1}}, "3": {"shapes": {"eyes: heart": 1}}},
+          "proud": {"2": {"shapes": {"eyes: star": 1}}},
+          "puzzled": {"2": {"shapes": {"eyes: dizzy": 1}}},
+          "surprised": {"2": {"shapes": {"eyes: surprised": 1}}},
+          "scared": {"2": {"shapes": {"eyes: surprised": 1}}, "3": {"shapes": {"eyes: surprised": 1, "expression: gloom": 1}}},
+          "sad": {"2": {"shapes": {"eyes: sad": 1}}, "3": {"shapes": {"eyes: sad": 1, "expression: tears": 1}}},
+          "huffy": {"2": {"shapes": {"eyes: angry": 1}}},
+          "annoyed": {"2": {"shapes": {"eyes: angry": 1}}},
+          "embarrassed": {"2": {"shapes": {"expression: flushed": 1}}, "3": {"shapes": {"eyes: squeeze": 1, "expression: flushed": 1}}}
+        }
+      },
+      "face_tuning": {"happy:mouth": 0.55, "smile": 0.65, "smirk": 0.8, "angry:mouth": 1.75, "emotion:happy": 0.1, "emotion:relaxed": 0.5, "emotion:angry": 1.15, "emotion:surprised": 1.05},
+      "pose_tuning": {"rig_idle": "poised"}
     }
   ],
   "gestures": [],

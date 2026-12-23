@@ -22,11 +22,17 @@ web paths starting with ``/`` for shared assets like the bundled grid scene):
       "main_outfit_name": "Lab coat",           // what the main VRM wears;
       "main_outfit_description": "…",           // the wardrobe below has its own
       "vrma_idle": "idle.vrma",
+      "motion_idle": "idle.motion3",     // optional; the rigged 2D looks' idle, a
+                                         // Live2D motion file (.motion3.json too)
       "emotion_decay": true,             // optional; default true — emotions
                                          // settle back toward neutral after a beat
       "restrict_base_gestures": true,    // optional; default false — with true, only
       "base_gestures": "greeting,goodbye",  // these built-in play_gesture ids are
                                          // offered (empty list = built-ins off)
+      "restrict_rig_gestures": true,     // optional; the same two for the motions
+      "rig_gestures": "wave,croak",      // a rigged 2D look (.iki) brings
+      "rig_gesture_descriptions": {"croak": "when to play it"},  // optional; over
+                                         // the descriptions in the rig's file
       "face_tuning": {"smile": 0.4},     // optional; per-look strength of the
                                          // face director's channels and the
                                          // own-emotion expressions (1 = as rigged)
@@ -222,6 +228,15 @@ def _face_tuning(value):
 # suit.
 POSE_ARM_SPREAD_RANGE = (-10.0, 25.0)
 POSE_IDLE_EVENTS = ("weight_shift", "hand_on_hip")
+# An iki look's (web iki_puppet.js): how far its head and body follow the
+# motion (1 = as they move, 0–2), and which of the rig's own expressions each
+# emotion plays (absent = picked by name). `rig_idle` picks how it
+# stands: "calm", "lively" or "poised" (web rig_idle.js), or "3d" like a 3D
+# avatar; absent is the avatar's `motion_idle`, the rig's own Idle loop, or calm.
+# `rig_figure` "waist" shows a full-length drawing from the waist up.
+POSE_RIG_IDLES = ("calm", "lively", "poised", "3d")
+POSE_RIG_GAINS = ("rig_head", "rig_body")
+POSE_RIG_EXPRESSIONS = tuple(f"expression_{e}" for e in ("happy", "relaxed", "sad", "angry", "surprised"))
 
 
 def _pose_tuning(value):
@@ -242,6 +257,21 @@ def _pose_tuning(value):
     for event in POSE_IDLE_EVENTS:
         if value.get(event) is False:
             out[event] = False
+    for key in POSE_RIG_GAINS:
+        try:
+            gain = round(max(0.0, min(2.0, float(value.get(key, 1)))), 2)
+        except (TypeError, ValueError):
+            continue
+        if gain != 1:
+            out[key] = gain
+    if value.get("rig_idle") in POSE_RIG_IDLES:
+        out["rig_idle"] = value["rig_idle"]
+    if value.get("rig_figure") == "waist":
+        out["rig_figure"] = "waist"
+    for key in POSE_RIG_EXPRESSIONS:
+        name = value.get(key)
+        if isinstance(name, str) and name.strip():
+            out[key] = name.strip()[:80]
     return json.dumps(out, sort_keys=True) if out else None
 
 
@@ -315,6 +345,9 @@ def _face_map(value):
 
 
 PNG_LOOK_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+# Looks whose portraits the browser renders and saves beside the model (a PNG
+# look is its own).
+RENDERED_LOOK_EXTS = (".vrm", ".iki")
 PNG_FRAME_KEYS = ("mouth_open", "eyes_closed", "mouth_open_eyes_closed")
 
 
@@ -350,6 +383,15 @@ def _id_list(value):
     return ",".join(ids) or None
 
 
+def _text_map(value):
+    """Manifest {id: text} → the JSON stored in the DB (trimmed, no blanks),
+    or None when empty."""
+    if not isinstance(value, dict):
+        return None
+    out = {str(k): v.strip() for k, v in value.items() if isinstance(v, str) and v.strip()}
+    return json.dumps(out, sort_keys=True, ensure_ascii=False) if out else None
+
+
 def _name_list(value):
     """Manifest list of names → the JSON list stored in the DB (trimmed, no
     blanks or repeats), or None when empty."""
@@ -377,15 +419,17 @@ def _upsert_avatar(con, pack_key, vals):
     if row:
         con.execute(
             "UPDATE avatars SET pack_key = ?, name = ?, description = ?, sequence = ?,"
-            " vrm_path = ?, vrma_idle_path = ?, emotion_decay = ?, fidgets = ?,"
+            " vrm_path = ?, vrma_idle_path = ?, motion_idle_path = ?, emotion_decay = ?, fidgets = ?,"
             " fidget_interval = ?, restrict_base_gestures = ?, base_gestures = ?,"
+            " restrict_rig_gestures = ?, rig_gestures = ?, rig_gesture_descriptions = ?,"
             " physical_description = ?, main_outfit_name = ?, main_outfit_description = ?,"
             " face_tuning = ?, face_map = ?, pose_tuning = ?, music_library = ?, neural_motion = ?,"
             " sound_effects_library = ?, sound_effects_off = ?, frames = ?, active = 1 WHERE id = ?",
             (pack_key, vals["name"], vals["description"], vals["sequence"],
-             vals["vrm_path"], vals["vrma_idle_path"], vals["emotion_decay"],
+             vals["vrm_path"], vals["vrma_idle_path"], vals["motion_idle_path"], vals["emotion_decay"],
              vals["fidgets"], vals["fidget_interval"], vals["restrict_base_gestures"],
-             vals["base_gestures"], vals["physical_description"],
+             vals["base_gestures"], vals["restrict_rig_gestures"], vals["rig_gestures"],
+             vals["rig_gesture_descriptions"], vals["physical_description"],
              vals["main_outfit_name"], vals["main_outfit_description"], vals["face_tuning"],
              vals["face_map"], vals["pose_tuning"], vals["music_library"], vals["neural_motion"],
              vals["sound_effects_library"], vals["sound_effects_off"], vals["frames"], row["id"]),
@@ -393,15 +437,17 @@ def _upsert_avatar(con, pack_key, vals):
         return row["id"]
     cur = con.execute(
         "INSERT INTO avatars (pack_key, name, description, sequence, vrm_path, vrma_idle_path,"
-        " emotion_decay, fidgets, fidget_interval, restrict_base_gestures, base_gestures,"
+        " motion_idle_path, emotion_decay, fidgets, fidget_interval, restrict_base_gestures, base_gestures,"
+        " restrict_rig_gestures, rig_gestures, rig_gesture_descriptions,"
         " physical_description, main_outfit_name, main_outfit_description, face_tuning,"
         " face_map, pose_tuning, music_library, neural_motion, sound_effects_library,"
         " sound_effects_off, frames)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (pack_key, vals["name"], vals["description"], vals["sequence"],
-         vals["vrm_path"], vals["vrma_idle_path"], vals["emotion_decay"],
+         vals["vrm_path"], vals["vrma_idle_path"], vals["motion_idle_path"], vals["emotion_decay"],
          vals["fidgets"], vals["fidget_interval"], vals["restrict_base_gestures"],
-         vals["base_gestures"], vals["physical_description"],
+         vals["base_gestures"], vals["restrict_rig_gestures"], vals["rig_gestures"],
+         vals["rig_gesture_descriptions"], vals["physical_description"],
          vals["main_outfit_name"], vals["main_outfit_description"], vals["face_tuning"],
          vals["face_map"], vals["pose_tuning"], vals["music_library"], vals["neural_motion"],
          vals["sound_effects_library"], vals["sound_effects_off"], vals["frames"]),
@@ -434,6 +480,8 @@ def _scan_pack(con, pack_dir, url_root):
         "vrm_path": vrm_path,
         "vrma_idle_path": _resolve(manifest.get("vrma_idle"), pack_dir, url_base,
                                    pack=pack_key, field="vrma_idle"),
+        "motion_idle_path": _resolve(manifest.get("motion_idle"), pack_dir, url_base,
+                                     pack=pack_key, field="motion_idle"),
         # Only an explicit false opts out — absent (all pre-existing packs)
         # means on.
         "emotion_decay": 0 if manifest.get("emotion_decay") is False else 1,
@@ -441,6 +489,9 @@ def _scan_pack(con, pack_dir, url_root):
         "fidget_interval": _positive_number(manifest.get("fidget_interval"), 10.0),
         "restrict_base_gestures": 1 if manifest.get("restrict_base_gestures") is True else 0,
         "base_gestures": _id_list(manifest.get("base_gestures")),
+        "restrict_rig_gestures": 1 if manifest.get("restrict_rig_gestures") is True else 0,
+        "rig_gestures": _id_list(manifest.get("rig_gestures")),
+        "rig_gesture_descriptions": _text_map(manifest.get("rig_gesture_descriptions")),
         "physical_description": _text_or_none(manifest.get("physical_description")),
         "main_outfit_name": _text_or_none(manifest.get("main_outfit_name")),
         "main_outfit_description": _text_or_none(manifest.get("main_outfit_description")),
@@ -541,7 +592,7 @@ def _scan_pack(con, pack_dir, url_root):
                 " face_tuning, face_map, pose_tuning, frames) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (avatar_id, name, *vals)).lastrowid
         kept.append(row_id)
-    con.execute(f"DELETE FROM avatar_outfits WHERE avatar_id = ? AND id NOT IN ({','.join('?' * len(kept)) or 'NULL'})",
+    con.execute(f"DELETE FROM avatar_outfits WHERE avatar_id = ? AND id NOT IN ({','.join('?' * len(kept))})",
                 (avatar_id, *kept))
 
     seen_enums = set()
@@ -712,7 +763,11 @@ from .errors import UserError  # noqa: E402  (kept local to the management half)
 _KEY_RE = re.compile(r"[^a-zA-Z0-9_-]+")
 _ALLOWED_UPLOAD_EXT = {
     "vrm": {".vrm"},
+    "iki": {".iki"},    # a rigged 2D character (iki_looks.py)
     "vrma": {".vrma"},
+    # A Live2D motion for a rigged 2D character. Its files are .motion3.json,
+    # and stored without the .json, which here would be the manifest's.
+    "motion": {".motion3"},
     "scene": {".glb", ".gltf"},
     "image": {".png", ".jpg", ".jpeg", ".webp"},
     "video": {".mp4", ".webm"},
@@ -724,6 +779,14 @@ _ALLOWED_UPLOAD_EXT = {
 # importer (transfer.py) and the unused-file cleanup all read it, so a new
 # kind added above is accepted, importable and cleaned up in one edit.
 MEDIA_EXTS = frozenset(e for exts in _ALLOWED_UPLOAD_EXT.values() for e in exts)
+
+
+def media_ext(name):
+    """A file's extension as MEDIA_EXTS lists them: .motion3.json is .motion3."""
+    name = str(name).lower()
+    return Path(name.removesuffix(".json") if name.endswith(".motion3.json") else name).suffix
+
+
 MAX_UPLOAD_BYTES = 120 * 1024 * 1024  # generous — VRMs run 10-30 MB
 
 
@@ -747,7 +810,7 @@ def list_shared_assets(kind=None):
         for f in sorted(root.rglob("*")):
             if not f.is_file():
                 continue
-            k = ext_kind.get(f.suffix.lower())
+            k = ext_kind.get(media_ext(f.name))
             if not k or (kind and k != kind) or (only and k != only):
                 continue
             rel = f.relative_to(root).as_posix()
@@ -826,17 +889,32 @@ def save_upload(pack_key, kind, filename, content_bytes):
     pack_dir = _require_editable(pack_key)
     if len(content_bytes) > MAX_UPLOAD_BYTES:
         raise UserError(f"File too large ({len(content_bytes) // (1024*1024)} MB). Max is 120 MB.")
-    safe = _KEY_RE.sub("_", Path(filename or "").stem)
-    ext = Path(filename or "").suffix.lower()
+    ext = media_ext(filename or "")
+    safe = _KEY_RE.sub("_", Path((filename or "").removesuffix(".json") if ext == ".motion3" else filename or "").stem)
     allowed = _ALLOWED_UPLOAD_EXT.get(kind)
     if not allowed or ext not in allowed:
         raise UserError(f"{kind} upload must be one of {sorted(allowed or [])}, got {ext!r}.")
+    if ext == ".iki":
+        from . import iki_looks
+        iki_looks.check(content_bytes)
+    if ext == ".motion3":
+        from . import iki_looks
+        iki_looks.check_motion(content_bytes)
     if not safe:
         safe = kind
     dest = f"{safe}{ext}"
+
+    def is_taken(dest):
+        path = pack_dir / dest
+        # A 3D model and a 2D rig of one name would share their portrait files.
+        if ext in RENDERED_LOOK_EXTS and any(
+                path.with_suffix(e).exists() for e in RENDERED_LOOK_EXTS if e != ext):
+            return True
+        return path.exists() and path.stat().st_size != len(content_bytes)
+
     # Avoid clobbering a different file with the same name.
     i = 2
-    while (pack_dir / dest).exists() and (pack_dir / dest).stat().st_size != len(content_bytes):
+    while is_taken(dest):
         dest = f"{safe}-{i}{ext}"
         i += 1
     (pack_dir / dest).write_bytes(content_bytes)
@@ -878,7 +956,7 @@ def list_pack_files(pack_key):
     ext_kind = {e: k for k, exts in _ALLOWED_UPLOAD_EXT.items() for e in exts}
     for f in sorted(pack_dir.iterdir()):
         if f.is_file() and f.name != "avatar.json":
-            kind = ext_kind.get(f.suffix.lower())
+            kind = ext_kind.get(media_ext(f.name))
             if kind:
                 out[kind].append(f.name)
     return out
@@ -928,6 +1006,8 @@ def _validate_manifest(pack_dir, m):
     _check_frames(m, "Main look")
     if m.get("vrma_idle"):
         _check_file(m["vrma_idle"], "Idle animation")
+    if m.get("motion_idle"):
+        _check_file(m["motion_idle"], "2D idle animation")
 
     for i, o in enumerate(m.get("outfits") or []):
         if not (o.get("name") or "").strip():
@@ -1061,7 +1141,7 @@ def prune_unreferenced_files(pack_key):
     keep = manifest_local_files(read_manifest(pack_key))
     removed = []
     for f in sorted(pack_dir.iterdir()):
-        if f.is_file() and f.name not in keep and f.suffix.lower() in MEDIA_EXTS:
+        if f.is_file() and f.name not in keep and media_ext(f.name) in MEDIA_EXTS:
             try:
                 f.unlink()
                 removed.append(f.name)

@@ -4,6 +4,7 @@ import { morphLabel } from "../lib/morph_names";
 import { avatarRenderer } from "../services/avatar_renderer";
 import { FACE_TUNING, feelingParts } from "../services/face_motion";
 import { IDLE_EVENTS } from "../services/idle_motion";
+import { EMOTION_EXPRESSIONS, isIkiLook } from "../services/iki_puppet";
 import AvatarCanvas from "./AvatarCanvas";
 
 // What the preview buttons play: the face director's feelings (the ids the
@@ -161,7 +162,113 @@ const IDLE_EVENT_TEXT = {
         "Now and then, when standing idle, the companion rests a hand on the hip. Turn it off for a model the pose doesn't suit."],
 };
 
-export default function FaceTuningDialog({ title, vrmUrl, idleUrl, value, mapValue, poseValue, onApply, onClose }) {
+// An iki look's body tuning (pose_tuning): how far the rig follows the
+// motion, 1 = as it moves (server/avatar_packs.py POSE_RIG_GAINS).
+const RIG_GAINS = [
+    ["rig_head", "Head turns", "How far the drawn head turns, nods and tilts with the companion's movement. Lower it if the face stretches or a gap opens at the hair."],
+    ["rig_body", "Body sway", "How far the drawn body and arms lean and sway with the companion's movement."],
+];
+
+/** An iki look's own controls, in place of a VRM's arm spread and idle
+ *  events: how far it follows the motion, which of its expressions each
+ *  emotion plays, and its expressions and motions to try. */
+function RigControls({ pose, setPose, rig }) {
+    const set = (id, v) => setPose((p) => {
+        const next = { ...p, [id]: v };
+        if (v === "" || v === 1) delete next[id];
+        return next;
+    });
+    const r = avatarRenderer;
+    return (
+        <>
+            <div className="rx_face_tuning_group">
+                <h5>{_t("Body")}</h5>
+                <div className="rx_face_tuning_row">
+                    <span />
+                    <label htmlFor="rx_ft_rig_idle"
+                           title={_t("How the character moves while it only stands and talks. Calm sways and looks around, the body following the head; Lively hardly keeps still, more so while talking; Poised moves little and slowly; the 3D one is the movement VRM models get, body motion model included.")}>
+                        {_t("Idle movement")}
+                    </label>
+                    <select id="rx_ft_rig_idle" style={{ gridColumn: "3 / span 2" }} value={(rig.ownIdle || pose.rig_idle !== "calm") && pose.rig_idle || ""}
+                            onChange={(ev) => set("rig_idle", ev.target.value)}>
+                        {rig.ownIdle && <option value="">{_t("Its own idle animation")}</option>}
+                        <option value={rig.ownIdle ? "calm" : ""}>{_t("Calm")}</option>
+                        <option value="lively">{_t("Lively")}</option>
+                        <option value="poised">{_t("Poised")}</option>
+                        <option value="3d">{_t("Same as 3D models")}</option>
+                    </select>
+                </div>
+                {rig.tall && (
+                    <div className="rx_face_tuning_row">
+                        <span />
+                        <label htmlFor="rx_ft_rig_figure"
+                               title={_t("How much of a full-length drawing is on screen. Waist up leaves the legs out, so the full-body view and gestures don't zoom out as far.")}>
+                            {_t("Show")}
+                        </label>
+                        <select id="rx_ft_rig_figure" style={{ gridColumn: "3 / span 2" }} value={pose.rig_figure || ""}
+                                onChange={(ev) => set("rig_figure", ev.target.value)}>
+                            <option value="">{_t("Whole figure")}</option>
+                            <option value="waist">{_t("Waist up")}</option>
+                        </select>
+                    </div>
+                )}
+                {RIG_GAINS.map(([id, label, help]) => (
+                    <div key={id} className="rx_face_tuning_row">
+                        <span />
+                        <label htmlFor={`rx_ft_${id}`} title={_t(help)}>{_t(label)}</label>
+                        <input id={`rx_ft_${id}`} type="range" min="0" max={MAX} step="0.05" value={pose[id] ?? 1}
+                               onChange={(ev) => set(id, round(Number(ev.target.value)))} />
+                        <input type="number" min="0" max={MAX} step="0.05" value={pose[id] ?? 1}
+                               onChange={(ev) => set(id, round(Math.max(0, Math.min(MAX, Number(ev.target.value) || 0))))} />
+                        <span />
+                    </div>
+                ))}
+            </div>
+            <div className="rx_face_tuning_group">
+                <h5 title={_t("What each emotion the companion sets for itself shows on this rig.")}>
+                    {_t("Expression for each emotion")}
+                </h5>
+                {Object.entries(EMOTION_EXPRESSIONS).map(([emotion, ids]) => {
+                    const auto = ids.find((i) => rig.expressions.includes(i));
+                    const key = `expression_${emotion}`;
+                    return (
+                        <div key={emotion} className="rx_face_tuning_row">
+                            <button className="btn btn-sm btn-link" title={_t("Play")}
+                                    onClick={() => r.vrm?.previewExpression?.(pose[key] || auto)}>
+                                <i className="fa fa-play" />
+                            </button>
+                            <label>{_t(emotion)}</label>
+                            <select style={{ gridColumn: "3 / span 2" }} value={pose[key] || ""} onChange={(ev) => {
+                                set(key, ev.target.value);
+                                r.vrm?.previewExpression?.(ev.target.value || auto);
+                            }}>
+                                <option value="">{_t("Automatic")}{auto ? ` (${auto})` : ""}</option>
+                                {rig.expressions.map((e) => <option key={e} value={e}>{e}</option>)}
+                            </select>
+                        </div>
+                    );
+                })}
+            </div>
+            <div className="rx_face_tuning_group">
+                <h5 title={_t("Drawn into the rig by its author. The companion can play the motions as gestures.")}>
+                    {_t("The rig's own")}
+                </h5>
+                <div className="rx_face_tuning_plays">
+                    {rig.expressions.map((e) => (
+                        <button key={e} className="btn btn-sm btn-light"
+                                onClick={() => r.vrm?.previewExpression?.(e)}>{e}</button>
+                    ))}
+                    {rig.motions.map((m) => (
+                        <button key={m} className="btn btn-sm btn-light"
+                                onClick={() => r.vrm?.playMotion?.(m)}><i className="fa fa-play" /> {m}</button>
+                    ))}
+                </div>
+            </div>
+        </>
+    );
+}
+
+export default function FaceTuningDialog({ title, vrmUrl, idleUrl, rigIdleUrl = null, value, mapValue, poseValue, onApply, onClose }) {
     const [draft, setDraft] = useState(() => ({ ...(value || {}) }));
     const [pose, setPose] = useState(() => ({ ...(poseValue || {}) }));
     const [map, setMap] = useState(() => loadMap(mapValue));
@@ -175,6 +282,8 @@ export default function FaceTuningDialog({ title, vrmUrl, idleUrl, value, mapVal
     const [expanded, setExpanded] = useState(false);
     const [view, setView] = useState("face");     // the preview's framing: face | head | full
     const [playing, setPlaying] = useState(null);   // { label, used: Set, head }
+    const isRig = isIkiLook(vrmUrl);
+    const [rig, setRig] = useState(null);           // an iki look's { expressions, motions }
     const last = useRef(null);   // the last thing played, replayed after a slider moves
 
     useEffect(() => {
@@ -202,6 +311,7 @@ export default function FaceTuningDialog({ title, vrmUrl, idleUrl, value, mapVal
                 setSizes(r.faceTuningSizes());
                 setShapes(r.faceTuningShapes());
                 setNames(r.faceMorphNames());
+                if (r.vrm?.isRigLook) setRig({ expressions: [...r.vrm.expressions.keys()], motions: r.vrm.motionNames, tall: r.vrm.tall, ownIdle: !!(rigIdleUrl || r.vrm.idleClip) });
                 const found = {};
                 for (const { channels } of FACE_TUNING) {
                     for (const { id } of channels) if (mappable(id)) found[id] = r.faceAutoSource(id);
@@ -226,15 +336,15 @@ export default function FaceTuningDialog({ title, vrmUrl, idleUrl, value, mapVal
                     .catch((e) => console.error("[face tuning] could not restore the avatar", e));
             }
         };
-    }, [vrmUrl, idleUrl]);
+    }, [vrmUrl, idleUrl, rigIdleUrl]);
 
     useEffect(() => {
         avatarRenderer.setFaceTuningPreview(draft);
     }, [draft]);
 
     useEffect(() => {
-        avatarRenderer.setPoseTuningPreview(pose);
-    }, [pose]);
+        avatarRenderer.setPoseTuningPreview(pose, rigIdleUrl);
+    }, [pose, rigIdleUrl]);
     const spread = pose.arm_spread ?? 0;
     // Moving the arms shows the whole figure: they are out of a close-up.
     const setSpread = (v) => {
@@ -313,6 +423,7 @@ export default function FaceTuningDialog({ title, vrmUrl, idleUrl, value, mapVal
         const body = {};
         if (spread) body.arm_spread = spread;
         for (const { id } of IDLE_EVENTS) if (pose[id] === false) body[id] = false;
+        for (const [k, v] of Object.entries(pose)) if (/^(rig|expression)_/.test(k) && v !== "" && v !== 1) body[k] = v;
         onApply(out, cleanMap(map), body);
     };
 
@@ -350,6 +461,7 @@ export default function FaceTuningDialog({ title, vrmUrl, idleUrl, value, mapVal
         const a = auto[id];
         if (!a) return _t("Not on this model. Add its shapes to use it.");
         if (a.kind === "shapes") return `${_t("Found by name")}: ${a.names.join(", ")}`;
+        if (a.kind === "rig") return _t("The rig's own brows, eyes and mouth.");
         if (a.kind === "half") return _t("From the model's own emotion expressions (their eye or mouth half).");
         return `${_t("From the model's expression")}: ${a.names.join(", ")}`;
     };
@@ -383,7 +495,9 @@ export default function FaceTuningDialog({ title, vrmUrl, idleUrl, value, mapVal
                 <h4>{_t("Tune model")}{title ? ` — ${title}` : ""}</h4>
                 {!expanded && (
                     <p className="small">
-                        {_t("How strongly each part of the face moves on this model. 1 plays the "
+                        {isRig ? _t("How strongly each part of the face moves on this rig. 1 is the strength "
+                            + "it was drawn for. Play a part, a feeling or a gesture to see it; the sliders it "
+                            + "uses light up.") : _t("How strongly each part of the face moves on this model. 1 plays the "
                             + "shapes as the model's author drew them. Auto-tune scales down the parts "
                             + "this model draws bigger than a typical VRoid model. Play a part, a "
                             + "feeling or a gesture to see it; the sliders it uses light up.")}
@@ -448,7 +562,8 @@ export default function FaceTuningDialog({ title, vrmUrl, idleUrl, value, mapVal
                     <div className="rx_face_tuning_sliders">
                         {error && <p className="text-danger">{error}</p>}
                         {!sizes && !error && <p className="text-muted">{_t("Loading the model…")}</p>}
-                        {sizes && (
+                        {sizes && rig && <RigControls pose={pose} setPose={setPose} rig={rig} />}
+                        {sizes && !isRig && (
                             <div className="rx_face_tuning_group">
                                 <h5>{_t("Body")}</h5>
                                 <div className="rx_face_tuning_row">
@@ -465,7 +580,7 @@ export default function FaceTuningDialog({ title, vrmUrl, idleUrl, value, mapVal
                                 </div>
                             </div>
                         )}
-                        {sizes && (
+                        {sizes && !isRig && (
                             <div className="rx_face_tuning_group">
                                 <h5 title={_t("What the companion does now and then while standing idle, for this model. Not used when the avatar has its own idle animation.")}>
                                     {_t("Procedural idle events")}
@@ -508,7 +623,7 @@ export default function FaceTuningDialog({ title, vrmUrl, idleUrl, value, mapVal
                                             {row({
                                                 id,
                                                 label: _t(label),
-                                                hint: sizes[id] ? `${_t("This model")}: ${size(sizes[id], unit)}`
+                                                hint: isRig && sizes[id] != null ? "" : sizes[id] ? `${_t("This model")}: ${size(sizes[id], unit)}`
                                                     + (ref ? ` · ${_t("Typical")}: ${size(ref, unit)}` : "")
                                                     : _t("Not on this model"),
                                                 disabled: sizes[id] == null,
@@ -622,7 +737,7 @@ export default function FaceTuningDialog({ title, vrmUrl, idleUrl, value, mapVal
                     </div>
                 </div>
                 <div className="rx_dialog_actions">
-                    <button className="btn btn-secondary me-auto" onClick={autoTune} disabled={!sizes}
+                    <button className="btn btn-secondary me-auto" onClick={autoTune} disabled={!sizes || isRig}
                             title={_t("Scale down the parts this model draws bigger than a typical VRoid model")}>
                         <i className="fa fa-magic" /> {_t("Auto-tune")}
                     </button>

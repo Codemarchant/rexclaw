@@ -7,7 +7,29 @@
   "main_outfit_description": "An open olive-green leather vest over a bare chest, with a brown bandolier strap across the torso and a wide brown belt. White/grey textured pants. Topped off with a small brown pirate captain's hat featuring a white skull-and-crossbones emblem.",
   "pose_tuning": {"hand_on_hip": false},
   "neural_motion": {"model": "neural_model", "style": "Rowan"},
-  "outfits": [],
+  "outfits": [
+    {
+      "name": "2D pirate vest",
+      "vrm": "rex_2d_pirate.iki",
+      "description": "Drawn 2D look: an open olive-green vest with a brown leather strap across the chest, a wide buckled belt, loose grey rolled-up trousers and a brown captain's hat with a crossbones emblem.",
+      "face_map": {
+        "channels": {"happy:upper": {"expression: smiling eyes": 1}, "angry:mouth": {"expression: scowl": 1}, "sad:mouth": {"expression: frown": 1}, "surprised:mouth": {"expression: gasp": 1}},
+        "feelings": {
+          "excited": {"2": {"shapes": {"eyes: star": 1}}, "3": {"shapes": {"eyes: heart": 1}}},
+          "teasing": {"2": {"shapes": {"eyes: smug": 1}}, "3": {"shapes": {"eyes: heart": 1}}},
+          "proud": {"2": {"shapes": {"eyes: star": 1}}},
+          "puzzled": {"2": {"shapes": {"eyes: dizzy": 1}}},
+          "surprised": {"2": {"shapes": {"eyes: surprised": 1}}},
+          "scared": {"2": {"shapes": {"eyes: surprised": 1}}, "3": {"shapes": {"eyes: surprised": 1}}},
+          "sad": {"2": {"shapes": {"eyes: sad": 1}}, "3": {"shapes": {"eyes: sad": 1, "expression: tears": 1}}},
+          "huffy": {"2": {"shapes": {"eyes: angry": 1}}},
+          "annoyed": {"2": {"shapes": {"eyes: angry": 1}}},
+          "embarrassed": {"2": {"shapes": {"eyes: sad": 1}}}
+        }
+      },
+      "face_tuning": {"happy:mouth": 0.55, "smile": 0.65, "smirk": 0.8, "angry:mouth": 1, "emotion:happy": 0.1, "emotion:relaxed": 0.5, "emotion:angry": 1.15, "emotion:surprised": 1.05}
+    }
+  ],
   "gestures": [],
   "music": [
     {

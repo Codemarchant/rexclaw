@@ -7,6 +7,8 @@ import { EMOTION_GESTURE_MAP, GESTURE_FILE_MAP, GESTURE_LOOP_MAP } from "./avata
 // whole live canvas, not one agent's model, so it bypasses the per-agent
 // avatarApi adapter.
 import { avatarRenderer } from "../services/avatar_renderer";
+import { isRigMotion } from "../services/iki_puppet";
+import { outfitMovesNote, playsInOutfit } from "../lib/rig_gestures";
 // Screen-share singleton for take_screenshot / record_screen_clip — same
 // direct-import pattern as the renderer.
 import { screenCapture } from "../lib/screen_capture";
@@ -133,6 +135,7 @@ export class ToolDispatcher {
         this.avatarApi = avatarApi || (avatarRenderer ? {
             setEmotion: (e, o) => avatarRenderer.setEmotion?.(e, o),
             playGesture: (u, o) => avatarRenderer.playGesture?.(u, o),
+            hasRigMotion: (url) => !!avatarRenderer.hasRigMotion?.(url),
             playComboGesture: (c) => avatarRenderer.playComboGesture?.(c),
             stopGesture: () => avatarRenderer.stopGesture?.(),
             isGestureBusy: () => !!avatarRenderer.isGestureBusy?.(),
@@ -894,6 +897,13 @@ export class ToolDispatcher {
                         + "play_gesture 'idle' ends it for both.",
                 };
             }
+            // A rigged 2D look's move: only such a look can play it, on
+            // already or still loading (the renderer waits for it).
+            if (isRigMotion(custom?.vrma_url)
+                && !playsInOutfit(custom, this.conversationState?.selectedOutfitId)
+                && !this.avatarApi?.hasRigMotion?.(custom.vrma_url)) {
+                return { ok: false, note: "Not played: that move is drawn into a 2D outfit you don't have on. Pick another gesture." };
+            }
             if (custom?.vrma_url) {
                 url = custom.vrma_url;
                 loop = !!custom.loop;
@@ -1042,7 +1052,8 @@ export class ToolDispatcher {
         Promise.resolve(this.avatarApi.setOutfit(outfit.vrm_url, avatar?.vrma_idle_url || null)).catch((e) => {
             console.error("[voice] change_outfit setOutfit failed", e);
         });
-        return { ok: true, outfit_id: Number(outfit_id), name: outfit.name };
+        const moves = outfitMovesNote(avatar, outfit_id);
+        return { ok: true, outfit_id: Number(outfit_id), name: outfit.name, ...(moves && { note: moves }) };
     }
 
     /** create_outfit's new outfit: the wardrobe it was added to replaces
