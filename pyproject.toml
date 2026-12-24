@@ -24,8 +24,9 @@ dependencies = [
     # Meaning-based memory search (server/memory_vectors.py). 1.0 dropped
     # enable_padding / enable_truncation, which it calls.
     "tokenizers>=0.20,<1",
-    # Claude brains (server/pipeline/llm.py AnthropicLlm).
-    "anthropic>=1.11",
+    # Claude brains (server/pipeline/llm.py AnthropicLlm). A major version
+    # can move to another version of Claude's API: 2 speaks 2026-10-21.
+    "anthropic>=2,<3",
     # MCP servers the app connects to itself (server/local_mcp.py).
     "mcp>=2.3,<3",
     # Audio from links (server/media_fetch.py): yt-dlp with its YouTube
