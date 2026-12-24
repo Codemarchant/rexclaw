@@ -32,8 +32,9 @@
  */
 import * as THREE from "three";
 import { VRM, VRMLookAt, VRMLookAtRangeMap } from "@pixiv/three-vrm";
-import { HairChainMotion, IkiPlayer, PhysicsMotion } from "@ikijs/engine";
+import { HairChainMotion, PhysicsMotion } from "@ikijs/engine";
 import { loadIkiModel } from "@ikijs/format";
+import { RigPlayer } from "./iki_player";
 import { isMotionFile, loadMotionFile } from "./motion_file";
 import { RigIdle } from "./rig_idle";
 import { puppetRig } from "./png_puppet";
@@ -1005,7 +1006,7 @@ export async function loadIkiLook(url, camera) {
     if (!res.ok) throw new Error(`Iki look fetch failed (${res.status}): ${url}`);
     const model = loadIkiModel(await res.text());
     return standRig(model, camera, url.split("/").pop(), async (canvas, view) => {
-        const player = new IkiPlayer(canvas);
+        const player = new RigPlayer(canvas);
         const loaded = await player.load(model);
         if (loaded.failedTextures?.length) console.warn("[voice] iki look textures failed", loaded.failedTextures);
         player.setView(view);
