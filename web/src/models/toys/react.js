@@ -4,7 +4,7 @@
 // the roam director on the desktop, ToyCompanion in the 3D view.
 
 // (A mount sees to its rider itself: models/toys/mounts.js.)
-const QUIET = new Set(["bubble", "coin", "mount"]);
+const QUIET = new Set(["bubble", "coin", "mount", "bauble"]);
 
 /** The reaction to world event `evt`, or null: {toy, why, part, urgent}. */
 export function reactionFor(evt) {
@@ -40,6 +40,9 @@ export function reactionFor(evt) {
             if (t.on && ["fan", "disco", "fogger", "lamp"].includes(t.def.kind)) return { toy: t, why: "on" };
             return null;
         case "open": return { toy: t, why: "dropped" };
+        // The user opened a present, or shook up a snow globe.
+        case "unwrapped": return evt.by === "user" ? { toy: t, why: "opened", part: evt.gift } : null;
+        case "shaken": return evt.by === "user" && evt.fresh ? { toy: t, why: "shaken" } : null;
         case "score":
         case "goal": return evt.by === "user" ? { toy: t, why: "cheer" } : null;
         default: return null;

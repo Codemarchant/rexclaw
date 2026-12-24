@@ -5,6 +5,8 @@
 // glow or smoke). Sizes, weights and bounces come from the cited standards
 // and portion tables where one exists; the others say "by eye".
 
+import { adventDay, festiveTime } from "../roam_seasons";
+
 export const TOY_CATEGORIES = [
     { id: "treats", label: "Treats", icon: "fa-cutlery" },
     { id: "play", label: "Toys", icon: "fa-futbol-o" },
@@ -14,6 +16,8 @@ export const TOY_CATEGORIES = [
     // (Only where there's a room to ride through: not on the desktop.)
     { id: "mounts", label: "Mounts", icon: "fa-flag-checkered", room: true },
     { id: "crew", label: "Crew", icon: "fa-anchor" },
+    // (`when`: only there in its season.)
+    { id: "christmas", label: "Christmas", icon: "fa-snowflake-o", when: festiveTime },
 ];
 
 /** Coefficient of restitution from a drop test: dropped from h0, back up
@@ -513,7 +517,77 @@ export const TOYS = {
         art: { w: 0.08, h: 0.08 }, food: { bites: 3, crumbs: "#e9c46a", hard: true },
     },
 
+    // ── Christmas (the tab is there from December to Twelfth Night) ──────
+    tree: {
+        cat: "christmas", name: "Christmas tree", kind: "lamp", note: "a Christmas tree with twinkling lights", gadget: true, placed: true, slides: true,
+        // A 1.65 m tree in a pot, star and all (by eye: about as tall as
+        // they are), its physics the pot. Its fairy lights' light by eye.
+        // `trims`: a bauble goes up for each day of December so far, and
+        // today's is left for them to hang (brains_christmas.js trimTree).
+        // `bulbs`: the shade's bulb colours, in turn along the string.
+        radius: 0.24, mass: 20, restitution: 0.02,
+        art: { w: 1.16, h: 1.86, cy: 0.69 }, grab: [[0.4, 0.42], [0.85, 0.3], [1.2, 0.16]],
+        lamp: { lm: 800, color: K2700, at: [0, 0.6, 0.5], tint: 0, trims: true, dim: 0.22, night: 0.42, sound: "carol" },
+        shades: [{ name: "Candlelight", color: "#ffd68a", light: K2700, bulbs: ["#ffd27a"] },
+            { name: "Multicolour", color: "#f87171", light: "#ffc9a3", bulbs: ["#ff4d5e", "#ffd23f", "#3ddc84", "#4aa8ff", "#ff7ad9"] },
+            { name: "Ice", color: "#bfe3ff", light: "#a9d2ff", bulbs: ["#e8f6ff", "#8cc8ff"] },
+            { name: "Candy cane", color: "#ff5b6e", light: "#ffb3ba", bulbs: ["#ff4358", "#fff4f0"] }],
+    },
+    snowglobe: {
+        // Shaken (by you: wave it about or click it; by them), it snows for
+        // real, wherever they are (models/toys/snow.js).
+        cat: "christmas", name: "Snow globe", kind: "globe", note: "a snow globe with a tiny Rexmaw sailing inside it", placed: true,
+        // A 10 cm water globe on a wooden base, about 700 g (by eye).
+        radius: 0.06, mass: 0.7, restitution: 0.15,
+        art: { w: 0.13, h: 0.15, cy: 0.008 },
+    },
+    present: {
+        cat: "christmas", name: "Mystery present", kind: "present", note: "a wrapped present with a bow", placed: true, slides: true,
+        // A 22 cm box (by eye). What's in it: one of GIFTS below.
+        radius: 0.11, mass: 0.7, restitution: 0.08,
+        art: { w: 0.26, h: 0.3, cy: 0.035 },
+    },
+    cracker: {
+        cat: "christmas", name: "Christmas cracker", kind: "cracker", note: "a Christmas cracker", tumbles: true,
+        // A 30 cm cracker (12 in, the usual size), about 40 g (by eye).
+        radius: 0.035, mass: 0.04, restitution: 0.1, long: 0.15 / 0.035,
+        art: { w: 0.32, h: 0.32 },
+    },
+    gingerbread: {
+        cat: "christmas", name: "Gingerbread person", kind: "food", note: "a gingerbread person with icing buttons",
+        // 11 cm tall, about 45 g (by eye). `runs`: it won't be eaten
+        // without a chase (brains_christmas.js runaway), at this pace (m/s, by eye:
+        // a little quicker than the companion's walk, slower than a run).
+        radius: 0.045, mass: 0.045, restitution: 0.1, slides: true,
+        art: { w: 0.115, h: 0.115 }, food: { bites: 4, crumbs: "#b4692f", style: "bite", crunch: true, runs: 1.5 },
+    },
+    candycane: {
+        cat: "christmas", name: "Candy cane", kind: "food", note: "a candy cane",
+        // A 15 cm (6 in) candy cane, 14 g (half an ounce).
+        radius: 0.03, mass: 0.014, restitution: 0.25, tumbles: true,
+        art: { w: 0.15, h: 0.15 }, food: { bites: 2, licks: 4, crumbs: "#fecaca", style: "lick", how: "lick it for a bit, then crunch it up" },
+    },
+    mincepie: {
+        cat: "christmas", name: "Mince pie", kind: "food", note: "a mince pie",
+        // A mince pie, about 7 cm across and 60 g (by eye).
+        radius: 0.036, mass: 0.06, restitution: 0.1, slides: true,
+        art: { w: 0.084, h: 0.084 }, food: { bites: 3, crumbs: "#d6a35c", style: "bite", off: "last year's" },
+    },
+    cocoa: {
+        cat: "christmas", name: "Hot chocolate", kind: "food", note: "a mug of hot chocolate with marshmallows", vessel: true,
+        // The tea's mug (above), full of cocoa.
+        radius: 0.045, mass: 0.55, restitution: 0.05,
+        art: { w: 0.12, h: 0.12 }, food: { bites: 5, crumbs: "#7c4a20", style: "sip", hot: true, off: "cold, with a skin on it" },
+    },
+
     // ── made by the toys, not in the tray ───────────────────────────────
+    bauble: {
+        // On its way from their hand to the tree.
+        cat: null, name: "Bauble", kind: "bauble", note: "a glass bauble",
+        // A 7 cm glass bauble, about 25 g (by eye).
+        radius: 0.035, mass: 0.025, restitution: 0.3, spins: true,
+        art: { w: 0.08, h: 0.08 },
+    },
     coin: {
         cat: null, name: "Doubloon", kind: "coin", note: "a gold doubloon",
         // A Spanish 8 escudos gold coin: 36-37 mm, 27 g. Its bounce by eye.
@@ -536,6 +610,70 @@ export const TOYS = {
 for (const [id, def] of Object.entries(TOYS)) def.id = id;
 
 export const trayToys = (cat) => Object.values(TOYS).filter((t) => t.cat === cat);
+
+/** The tray's tabs now: a seasonal one in its season, the mounts only where
+ *  there's a room to ride through (`room`). */
+export const toyTabs = ({ room = true } = {}) => TOY_CATEGORIES.filter((c) => (room || !c.room) && (!c.when || c.when()));
+
+// ── Christmas ────────────────────────────────────────────────────────────
+
+// The tree: green from TREE_FOOT to TREE_TIP above the floor, TREE_R wide
+// at the bottom (m, by eye), its star on top. Both stages build it from
+// these, and hang the baubles in the same places.
+export const TREE_FOOT = 0.3, TREE_TIP = 1.55, TREE_R = 0.52;
+/** The tree's radius `y` metres above the floor. */
+export const treeRadius = (y) => TREE_R * Math.max(0, (TREE_TIP - y) / (TREE_TIP - TREE_FOOT)) ** 0.9;
+
+// Its branches: skirts one over the other, this far apart, each this high
+// and drawn in to this share of its width at the top.
+export const TREE_TIERS = 7;
+export const TIER_GAP = (TREE_TIP - TREE_FOOT - 0.1) / TREE_TIERS;
+export const TIER_H = 0.32, TIER_IN = 0.3;
+export const tierY = (i) => TREE_FOOT + TIER_GAP * i;
+/** Where the branches' surface is `y` metres above the floor. */
+export function treeSurface(y) {
+    const i = Math.max(0, Math.min(TREE_TIERS - 1, Math.floor((y - TREE_FOOT) / TIER_GAP)));
+    return treeRadius(tierY(i)) * (1 - (1 - TIER_IN) * Math.max(0, y - tierY(i)) / TIER_H);
+}
+
+const BAUBLE_COLORS = ["#dc2626", "#eab308", "#2563eb", "#f1f5f9", "#db2777"];
+// How many hang off each skirt's edge, from the bottom: 24, one a day.
+const TIER_BAUBLES = [6, 5, 5, 4, 3, 1];
+
+/** The tree's 24 baubles, in the order they go up: each {y (m above the
+ *  floor), a (angle round it from the front), color}. Over the front of it,
+ *  which is what the camera sees. */
+export const TREE_BAUBLES = (() => {
+    const all = TIER_BAUBLES.flatMap((n, tier) => Array.from({ length: n }, (_, j) => ({
+        y: tierY(tier) - 0.02, a: ((j + (tier % 2 ? 0.35 : 0.65)) / n - 0.5) * Math.PI * 0.9,
+    })));
+    // (Out of order, so a half-trimmed tree isn't bare at the top.)
+    return all.map((_, i) => ({ ...all[(i * 7 + 5) % 24], color: BAUBLE_COLORS[i % BAUBLE_COLORS.length] }));
+})();
+
+/** How many baubles are up on tree `t`: every day's so far but today's (the
+ *  last one, once advent's over), until they've hung it. */
+export function baublesUp(t = null) {
+    return t?.baubles ?? (adventDay() || TREE_BAUBLES.length) - 1;
+}
+
+// What a mystery present holds, and what it's like shaken by the ear (what
+// they're told, so their guess is a fair one).
+export const GIFTS = {
+    gerald: "something soft and squishy that doesn't rattle at all, with what might be a fin",
+    basketball: "something big and round that goes boing against the sides",
+    wand: "something light that rattles like a stick, with a slosh of soap",
+    snowglobe: "something small and heavy that sloshes",
+    bottle: "something that clinks like glass, with a bit of paper rustling inside it",
+    cupcake: "something light that smells of strawberries",
+    gingerbread: "something that smells of ginger, and was tapping on the box from the inside",
+    moon: "something round and light that glows a little through the paper",
+};
+
+// How long it snows after a shake (s), and how long the snow lies before
+// it has melted (s); by eye.
+export const SNOW_S = 18;
+export const SNOW_MELT_S = 24;
 
 // The hoop the basketball brings out, mini-basketball size: the ring 2.60 m
 // up on a 1.20 × 0.90 m board (the Italian federation's mini-basketball

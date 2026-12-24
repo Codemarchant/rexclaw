@@ -6,6 +6,8 @@
 // While roaming, the companion's ears hear what this computer plays: `lastAt`
 // lets the director tell its own toys' noise from a startling sound.
 
+import { musicBoxBuffer, singCarol } from "./carols";
+
 const MASTER = 0.22;   // overall level (by ear)
 const KEY = "rexclaw.toy_sounds";
 // The pets' recorded voices (assets/audio/pets/CREDITS.md), normalised to
@@ -242,6 +244,56 @@ class ToySfx {
         }
     }
 
+    // ── Christmas (all by ear) ───────────────────────────────────────────
+
+    /** A snow globe shaken up: water sloshing, then a glassy shimmer. */
+    globe() {
+        for (const at of [0, 0.16, 0.32]) this._hiss(0.16, { freq: 700, q: 0.8, vol: 0.35, sweep: 1500, at });
+        [1568, 2093, 2637, 3136, 2637, 3520].forEach((f, i) => this._tone(f, f, 0.7, { vol: 0.13, at: 0.3 + i * 0.09 }));
+    }
+
+    /** A box shaken by the ear: three knocks of whatever's in it. */
+    rattle() {
+        for (let i = 0; i < 3; i++) {
+            this._hiss(0.05, { freq: 520, q: 1, vol: 0.55, at: i * 0.3 });
+            this._hiss(0.04, { freq: 800, q: 1.2, vol: 0.35, at: i * 0.3 + 0.13 });
+        }
+    }
+
+    /** Wrapping paper torn off, and a flourish. */
+    unwrap() {
+        this._hiss(0.28, { freq: 3400, q: 0.5, vol: 0.5, sweep: 1500 });
+        this._hiss(0.22, { freq: 4200, q: 0.5, vol: 0.4, sweep: 2000, at: 0.2 });
+        [784, 988, 1175, 1568].forEach((f, i) => this._tone(f, f, 0.45, { type: "triangle", vol: 0.22, at: 0.3 + i * 0.08 }));
+    }
+
+    /** A cracker's card strip creaking as it's pulled. */
+    creak() { this._hiss(0.09, { freq: 1100, q: 3, vol: 0.22, sweep: 1700 }); }
+
+    /** A cracker going off: a snap, no louder than the rest of the toys. */
+    bang() {
+        this._hiss(0.05, { freq: 2600, q: 0.4, vol: 1 });
+        this._hiss(0.3, { freq: 900, q: 0.4, type: "lowpass", vol: 0.7, sweep: 200, at: 0.01 });
+        this._tone(190, 60, 0.12, { vol: 0.8 });
+    }
+
+    /** A gingerbread person's giggle. */
+    giggle() {
+        for (let i = 0; i < 5; i++) {
+            const f = 1250 + (i % 2 ? 260 : 0) - i * 30;
+            this._tone(f, f * 1.18, 0.07, { type: "triangle", vol: 0.3, at: i * 0.085 });
+        }
+    }
+
+    /** A glass bauble hung up. */
+    tinkle() { [2349, 3136, 4186].forEach((f, i) => this._tone(f, f, 0.5, { vol: 0.2, at: i * 0.05 })); }
+
+    /** The crew's carol (carols.js). Returns a stop(). */
+    carol() {
+        const ac = this._ac();
+        return ac ? singCarol(ac, this.out) : () => {};
+    }
+
     /** `n` samples that loop without a click: made `n + k` long by `fill`,
      *  the extra `k` crossfaded into the start. */
     _seamless(ac, seconds, fill) {
@@ -397,7 +449,8 @@ class ToySfx {
         const ac = this._ac();
         if (!ac) return;
         const src = ac.createBufferSource();
-        src.buffer = kind === "fire" ? this._fireBuffer(ac) : kind === "bubbler" ? this._bubbleBuffer(ac) : kind === "haunt" ? this._hauntBuffer(ac) : this._noise(ac, 2);
+        src.buffer = kind === "fire" ? this._fireBuffer(ac) : kind === "bubbler" ? this._bubbleBuffer(ac) : kind === "haunt" ? this._hauntBuffer(ac)
+            : kind === "carol" ? (this._carol ||= musicBoxBuffer(ac)) : this._noise(ac, 2);
         src.loop = true;
         const f = ac.createBiquadFilter();
         // [filter Hz, Q, level]: the fan a low hum, the dryer a soft rush,
@@ -405,6 +458,7 @@ class ToySfx {
         // made whole above, only their harshest top taken off (by ear).
         const spec = {
             fan: [220, 0.7, 0.35], dryer: [700, 0.6, 0.1], fogger: [1400, 0.5, 0.06], fire: [6000, 0.5, 0.5], bubbler: [5000, 0.5, 0.35], haunt: [1600, 0.5, 0.4],
+            carol: [9000, 0.5, 0.3],
         }[kind] || [400, 1, 0.3];
         f.type = kind === "fogger" ? "bandpass" : "lowpass";
         f.frequency.value = spec[0];

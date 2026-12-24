@@ -7,7 +7,7 @@
 //
 // Positions are metres, y up. The desktop stage keeps everything at z = 0.
 
-import { TOYS, HOOP, GOAL, POSTS } from "./catalog";
+import { TOYS, HOOP, GOAL, POSTS, GIFTS, SNOW_S } from "./catalog";
 import {
     GRAVITY, MAX_THROW, add, bounce, clampLen, closestOnSegment, collidePair, dist, dot, dragK, fly, jetAt,
     len, norm, scale, sphereTorus, sub, v3,
@@ -84,6 +84,21 @@ const LIFT_MAX = 1.04;
 // Velocity in a Room), here a slow swirl of about half that (by eye),
 // changing over a metre or so and some seconds.
 const DRIFT = 0.07, DRIFT_L = 1.1, DRIFT_T = 9;
+// A snow globe waved about: this many turns back and forth, each faster
+// than SHAKE_SPEED, inside SHAKE_S is a shake (by eye).
+const SHAKE_TURNS = 3;
+const SHAKE_SPEED = 0.5;       // m/s
+const SHAKE_S = 1.2;
+// How far a gingerbread person on the run gets from where it got away (m,
+// by eye: the width of the full-body shot).
+const RUN_R = 1.1;
+// A cracker held out to them: this near their chest they take the other
+// end (by eye). Pulled this much further than it was when they took hold,
+// it goes (by eye).
+const CRACKER_NEAR = 0.45;     // m
+const CRACKER_SNAP = 0.2;      // m
+// An opened present's box is cleared away after this (by eye).
+const BOX_GONE_MS = 7000;
 
 let toySeq = 0;
 
@@ -169,6 +184,8 @@ export class ToyWorld {
         this.tee = null;
         this.drag = null;           // the user's hold: {toy, samples, offerT}
         this.listeners = new Set();
+        this.snowT = 0;             // seconds of snow still to fall (a shaken globe)
+        this.snow = null;           // the stage's snow (snow.js), while there's any
         this._acc = 0;
     }
 
@@ -192,12 +209,19 @@ export class ToyWorld {
 
     // ── toys ─────────────────────────────────────────────────────────────
 
-    add(def, p, v = v3()) {
+    /** `tint`: a colour of its own (a bauble's). */
+    add(def, p, v = v3(), { tint = null } = {}) {
         const t = new Toy(this, def, this.dims === 2 ? { ...p, z: 0 } : p, this.dims === 2 ? { ...v, z: 0 } : v);
+        t.tint = tint;
         if (def.kind === "fan" || def.kind === "dryer") {
             const b = this.body();
             const dir = b ? norm({ x: b.pos.x - p.x, y: 0, z: this.dims === 2 ? 0 : b.pos.z - p.z }) : v3(1, 0, 0);
             t.aim = t.baseAim = len(dir) ? dir : v3(1, 0, 0);
+        }
+        // What's in a present is settled when it's wrapped.
+        if (def.kind === "present") {
+            const ids = Object.keys(GIFTS);
+            t.gift = ids[Math.floor(Math.random() * ids.length)];
         }
         // A pet has a mind of its own (pets.js).
         mindFor(this, t);
@@ -270,6 +294,7 @@ export class ToyWorld {
 
     clear() {
         for (const t of [...this.toys]) this.remove(t);
+        this.snowT = 0;
         this.removeHoop();
         this.removeGoal();
         this.removePosts();
@@ -296,10 +321,15 @@ export class ToyWorld {
     // ── gadgets ──────────────────────────────────────────────────────────
 
     /** A click on a gadget: the fan steps off → on → sweeping → off, the
-     *  rest go on and off; the chest opens. */
+     *  rest go on and off; the chest and a present open, a snow globe gets
+     *  a shake. */
     toggle(t) {
         const k = t.def.kind;
         if (k === "chest") { if (!t.opened) this.openChest(t); return; }
+        if (k === "present") { this.openPresent(t, "user"); return; }
+        if (k === "globe") { this.shakeGlobe(t, "user"); return; }
+        // A click on a cracker they hold the other end of: a sharp tug.
+        if (k === "cracker" && t.pulling) { t.pulling.snap = true; t.hovering = true; return; }
         if (k === "pet" || k === "mount") { this.poke(t); return; }
         if (!t.def.gadget) return;
         if (k === "fan") t.mode = (t.mode + 1) % 3;
@@ -757,12 +787,16 @@ export class ToyWorld {
     // ── the user's hand ──────────────────────────────────────────────────
 
     grab(t) {
-        if (t.heldBy === "companion") this.emit("taken", t);
+        // (Their end of a cracker held out isn't taken off them: it's what
+        // it was held out for, brains_christmas.js.)
+        if (t.heldBy === "companion" && !t.inviting) this.emit("taken", t);
         // Out of a pet's mouth.
         t.carrier = null;
         t.heldBy = "user";
         t.hovering = false;
         t.upright = false;
+        t.flee = null;
+        t.along = null;
         t.v = v3();
         t.wake();
         this.drag = { toy: t, samples: [{ p: { ...t.p }, at: now() }], offerT: 0, offered: false };
@@ -774,7 +808,9 @@ export class ToyWorld {
         const d = this.drag;
         if (!d) return;
         const t = d.toy;
-        const q = this.dims === 2 ? { ...p, z: 0 } : p;
+        let q = this.dims === 2 ? { ...p, z: 0 } : p;
+        // Someone has the other end of it: it can't go further than that.
+        if (t.pulling) q = this._pulled(t, q);
         const last = d.samples[d.samples.length - 1];
         const secs = (now() - last.at) / 1000;
         // Its velocity while held (a wand being waved), smoothed.
@@ -790,6 +826,15 @@ export class ToyWorld {
         this.drag = null;
         const t = d.toy;
         if (!t.alive) return null;
+        // Let go of a cracker they've the other end of: off it goes
+        // (brains_christmas.js pullCracker sees to it).
+        if (t.pulling) {
+            t.pulling.snap = true;
+            t.heldBy = null;
+            t.v = v3();
+            t.hovering = true;
+            return t;
+        }
         const recent = d.samples.filter((s) => now() - s.at <= RELEASE_WINDOW_MS);
         const s0 = recent[0] || d.samples[0], s1 = d.samples[d.samples.length - 1];
         const secs = Math.max(0.016, (s1.at - s0.at) / 1000);
@@ -877,13 +922,122 @@ export class ToyWorld {
         this.emit("open", chest);
     }
 
+    // ── Christmas ────────────────────────────────────────────────────────
+
+    /** A present opened, by "user" or "companion": what's in it jumps out,
+     *  and the box is cleared away in a while. */
+    openPresent(t, by) {
+        if (t.opened) return null;
+        t.opened = true;
+        this.onPresentOpen?.(t);
+        toySfx.unwrap();
+        const def = TOYS[t.gift];
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const out = add(t.p, v3(0, t.radius + def.radius, 0));
+        // (A thing that hangs in the air comes to rest over the box, lit.)
+        const gift = this.add(def, out, def.hovers ? v3() : v3(side * rand(0.5, 0.8), 2.8, this.dims === 2 ? 0 : rand(-0.2, 0.4)));
+        if (def.hovers) {
+            gift.p.y += 0.45;
+            gift.hovering = true;
+            this.toggle(gift);
+        } else gift._fresh = true;
+        this.emit("unwrapped", t, { by, gift });
+        setTimeout(() => t.remove(), BOX_GONE_MS);
+        return gift;
+    }
+
+    /** A snow globe shaken: a flurry in it, and out of it. */
+    shakeGlobe(t, by) {
+        const again = this.time - (t.flurryAt ?? -99) < 2;
+        t.flurryAt = this.time;
+        if (again) return;
+        toySfx.globe();
+        // (More of the same while it's still snowing.)
+        const fresh = this.snowT <= 0;
+        this.snowT = SNOW_S;
+        this.emit("shaken", t, { by, fresh });
+    }
+
+    /** Snow falling, or still lying about. */
+    get snowing() { return this.snowT > 0 || !!this.snow?.lying; }
+
+    /** A globe in the user's hand: enough quick turns back and forth, and
+     *  it has been shaken. */
+    _shaking(t) {
+        if (len(t.v) < SHAKE_SPEED) return;
+        const last = t._shakeDir;
+        if (last && dot(last, t.v) >= 0) return;
+        t._shakeDir = { ...t.v };
+        if (!last) return;
+        t._turns = (t._turns || []).filter((at) => this.time - at < SHAKE_S);
+        t._turns.push(this.time);
+        if (t._turns.length >= SHAKE_TURNS) { t._turns = []; this.shakeGlobe(t, "user"); }
+    }
+
+    /** They take hold of the other end of a cracker the user's holding:
+     *  `hand()` is where. */
+    takeEnd(t, hand) {
+        t.pulling = { hand, want: { ...t.p }, base: null };
+        t.p = this._pulled(t, t.p);
+    }
+
+    /** Where a cracker is, held at both ends: its near end in their hand,
+     *  lying toward `want`, where the user would have it. `pulling.snap`
+     *  once it's pulled far enough. */
+    _pulled(t, want) {
+        const pull = t.pulling, end = pull.hand();
+        const d = sub(want, end), l = len(d);
+        pull.want = want;
+        pull.base = Math.min(pull.base ?? l, l);
+        if (l - Math.max(pull.base, t.radius * t.def.long) > CRACKER_SNAP) pull.snap = true;
+        t.along = l > 1e-3 ? scale(d, 1 / l) : t.along || v3(1, 0, 0);
+        return add(end, scale(t.along, t.radius * t.def.long));
+    }
+
+    /** Food on the run (a gingerbread person, brains_christmas.js runaway): away from
+     *  `flee.from()` over the floor, veering, turning back at the edges. */
+    _runners(dt) {
+        for (const t of this.toys) {
+            const f = t.flee;
+            if (!f || !t.alive || t.heldBy) continue;
+            f.t += dt;
+            f.turn -= dt;
+            if (f.turn <= 0) {
+                f.turn = rand(0.5, 1.2);
+                const away = sub(t.p, f.from());
+                if (this.dims === 2) f.dir = v3(f.cornered ? -Math.sign(f.dir.x || 1) : Math.sign(away.x) || 1, 0, 0);
+                else {
+                    const a = Math.atan2(away.z, away.x) + (f.cornered ? Math.PI * rand(0.6, 0.95) * (Math.random() < 0.5 ? 1 : -1) : rand(-0.9, 0.9));
+                    f.dir = v3(Math.cos(a), 0, Math.sin(a));
+                }
+                f.cornered = false;
+            }
+            const was = { ...t.p }, go = f.speed * dt;
+            t.p = add(t.p, scale(f.dir, go));
+            // Off the end of a window top: down to the floor, still running.
+            const floor = this.petFloor(t);
+            if (floor === null) t.surf = null;
+            t.p.y = Math.max((floor ?? 0) + t.radius, t.p.y - 3 * dt);
+            this.petClamp(t);
+            // In the room, round and round where it started, so the chase
+            // stays in the picture.
+            if (this.dims === 3) {
+                const out = v3(t.p.x - f.home.x, 0, t.p.z - f.home.z), d = len(out);
+                if (d > RUN_R) t.p = { ...add(f.home, scale(out, RUN_R / d)), y: t.p.y };
+            }
+            if (Math.hypot(t.p.x - was.x, t.p.z - was.z) < go * 0.5) { f.turn = 0; f.cornered = true; }
+        }
+    }
+
     // ── stepping ─────────────────────────────────────────────────────────
 
     step(dt) {
         dt = Math.min(dt, 0.05);
         this.time += dt;
+        this.snowT = Math.max(0, this.snowT - dt);
         this._gadgets(dt);
         this._pets(dt);
+        this._runners(dt);
         this._acc += dt;
         let n = 0;
         while (this._acc >= STEP && n < 16) {
@@ -901,9 +1055,15 @@ export class ToyWorld {
         for (const t of this.toys) {
             if (!t.alive) continue;
             t._prevY = t.p.y;
-            if (t.heldBy === "user") continue;
+            if (t.heldBy === "user") {
+                // (Their hand moves too, whether or not the user's does.)
+                if (t.pulling) t.p = this._pulled(t, t.pulling.want);
+                continue;
+            }
             if (t.heldBy === "companion") {
-                const q = this.holdPoint(t);
+                let q = this.holdPoint(t);
+                // A cracker held out by its end.
+                if (q && t.along) q = add(q, scale(t.along, t.radius * t.def.long * 0.85));
                 if (q) {
                     t.v = scale(sub(q, t.p), 1 / h);
                     t.p = q;
@@ -1055,6 +1215,7 @@ export class ToyWorld {
                     bub.v = { ...air, z: this.dims === 2 ? 0 : air.z };
                 }
             }
+            if (t.def.kind === "globe" && t.heldBy === "user") this._shaking(t);
             // A hair dryer on their head for a moment: they lean into it.
             if (t.def.kind === "dryer" && b) {
                 const head = add(b.pos, v3(0, b.height * 0.9, 0));
@@ -1079,6 +1240,14 @@ export class ToyWorld {
         const d = this.drag;
         if (d && b && d.toy.def.kind === "food" && !d.offered) {
             if (this.offerGap(d.toy, b) < OFFER_NEAR + d.toy.radius) d.offerT += dt; else d.offerT = 0;
+            if (d.offerT > OFFER_S) {
+                d.offered = true;
+                this.emit("offer", d.toy);
+            }
+        }
+        // A cracker held out to them: they take the other end.
+        if (d && b && d.toy.def.kind === "cracker" && !d.offered) {
+            if (this.offerGap(d.toy, b, 0.68) < CRACKER_NEAR) d.offerT += dt; else d.offerT = 0;
             if (d.offerT > OFFER_S) {
                 d.offered = true;
                 this.emit("offer", d.toy);

@@ -1,0 +1,233 @@
+// December's roam effects (models/roam_fx_christmas.js): the advent door,
+// the fairy lights, Santa and his sleigh, the carollers.
+
+// ── the advent door ──────────────────────────────────────────────────────
+// Sized in em (a fourteenth of its height), so it scales with them.
+.rx_advent {
+    perspective: 60em;
+    transform-origin: 50% 100%;
+
+    // The light from inside, over the wall round it.
+    .rx_advent_spill {
+        position: absolute;
+        inset: -30%;
+        border-radius: 50%;
+        background: radial-gradient(closest-side, rgba(255, 214, 130, 0.75), rgba(255, 190, 90, 0.25) 60%, transparent);
+        opacity: 0;
+        transition: opacity 0.9s ease-out;
+    }
+    &.is-open .rx_advent_spill { opacity: 1; }
+
+    .rx_advent_in {
+        position: absolute;
+        inset: 0;
+        overflow: hidden;
+        border-radius: 0.4em;
+        background-size: 100% 100%;
+        box-shadow: inset 0 0 1.6em rgba(0, 0, 0, 0.55);
+    }
+}
+
+.rx_advent_item {
+    position: absolute;
+    transform-origin: 50% 100%;
+
+    > svg, > img { display: block; width: 100%; height: 100%; overflow: visible; object-fit: contain; }
+    &.is-bob { animation: rx-advent-bob 1.9s ease-in-out infinite alternate; }
+    &.is-sway { animation: rx-advent-sway 1.3s ease-in-out infinite alternate; }
+    &.is-hop { animation: rx-advent-hop 0.9s cubic-bezier(0.3, 0, 0.6, 1) infinite alternate; }
+    &.is-drift { animation: rx-advent-drift 3.4s ease-in-out infinite alternate; }
+}
+
+.rx_advent_flake {
+    position: absolute;
+    top: -6%;
+    border-radius: 50%;
+    background: #fff;
+    animation: rx-advent-snow linear infinite;
+}
+
+.rx_advent_leaf {
+    position: absolute;
+    inset: 0;
+    transform-origin: 0 50%;
+    transform-style: preserve-3d;
+    transition: transform 1.15s cubic-bezier(0.35, 0.05, 0.3, 1.15);
+}
+.rx_advent.is-open .rx_advent_leaf { transform: rotateY(-112deg); }
+
+.rx_advent_front, .rx_advent_back {
+    position: absolute;
+    inset: 0;
+    border-radius: 0.4em;
+    backface-visibility: hidden;
+}
+.rx_advent_back {
+    transform: rotateY(180deg);
+    background: repeating-linear-gradient(90deg, #6b4423 0 1.5em, #5a3719 1.5em 1.6em);
+}
+.rx_advent_front {
+    background:
+        linear-gradient(160deg, rgba(255, 255, 255, 0.18), transparent 45%, rgba(0, 0, 0, 0.25)),
+        repeating-linear-gradient(90deg, #b3202f 0 2.1em, #8d1524 2.1em 2.24em);
+    box-shadow: inset 0 0 0 0.28em #7f1220, inset 0 0 0 0.42em rgba(255, 255, 255, 0.18);
+}
+
+.rx_advent_wreath {
+    position: absolute;
+    left: 50%;
+    top: 9%;
+    width: 6.6em;
+    height: 6.6em;
+    margin-left: -3.3em;
+    box-sizing: border-box;
+    border-radius: 50%;
+    border: 1.15em solid #1f7a3d;
+    box-shadow: inset 0 0 0 0.12em #0f4d25, 0 0 0 0.12em #0f4d25, 0 0.25em 0.5em rgba(0, 0, 0, 0.4);
+    // Berries round it, and the bow.
+    &::before {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 0.55em;
+        height: 0.55em;
+        margin: -0.27em;
+        border-radius: 50%;
+        // (Its shadows only: nothing in the middle of the ring.)
+        box-shadow: 0 -2.7em #ef4444, 2.4em -1.3em #facc15, 2.5em 1.2em #ef4444, -2.4em -1.3em #facc15, -2.5em 1.2em #ef4444;
+    }
+    &::after {
+        content: "🎀";
+        position: absolute;
+        left: 50%;
+        bottom: -1.05em;
+        transform: translateX(-50%);
+        font-size: 1.9em;
+        line-height: 1;
+    }
+}
+
+.rx_advent_no {
+    position: absolute;
+    left: 50%;
+    bottom: 11%;
+    transform: translateX(-50%);
+    min-width: 2.1em;
+    padding: 0.05em 0.3em 0.1em;
+    border-radius: 0.25em;
+    background: linear-gradient(160deg, #ffe58a, #e0a615);
+    box-shadow: 0 0.06em 0.14em rgba(0, 0, 0, 0.45), inset 0 0 0 0.05em #a16207;
+    color: #5b2b06;
+    font: 700 2em/1.15 Georgia, "Yu Mincho", serif;
+    text-align: center;
+}
+
+.rx_advent_knob {
+    position: absolute;
+    right: 0.75em;
+    top: 54%;
+    width: 0.95em;
+    height: 0.95em;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #fff3b0, #e0a615 55%, #8a5a08);
+    box-shadow: 0 0.12em 0.2em rgba(0, 0, 0, 0.5);
+}
+
+.rx_advent_frame {
+    position: absolute;
+    inset: -0.55em;
+    border: 0.6em solid #f3ead8;
+    border-radius: 0.8em;
+    box-shadow: 0 0.35em 0.9em rgba(0, 0, 0, 0.45), inset 0 0 0 0.08em #b9a888;
+    // Snow along the top of it.
+    &::before {
+        content: "";
+        position: absolute;
+        left: -0.9em;
+        right: -0.9em;
+        top: -1.15em;
+        height: 1.05em;
+        border-radius: 1em 1em 0.5em 0.5em;
+        background: #fff;
+        box-shadow: inset 0 -0.25em 0.3em #cfe0f7;
+    }
+}
+
+@keyframes rx-advent-bob { from { transform: translateY(2%) rotate(-1.5deg); } to { transform: translateY(-4%) rotate(1.5deg); } }
+@keyframes rx-advent-sway { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+@keyframes rx-advent-hop { from { transform: scaleY(0.94); } 30% { transform: none; } to { transform: translateY(-12%) scaleY(1.03); } }
+@keyframes rx-advent-drift { from { transform: translate(-4%, 4%) rotate(2deg); } to { transform: translate(4%, -5%) rotate(-3deg); } }
+@keyframes rx-advent-snow { from { translate: 0 0; } to { translate: 0.8em 15.5em; } }
+
+// ── fairy lights ─────────────────────────────────────────────────────────
+
+.rx_fairy {
+    transition: opacity 0.3s;
+
+    svg { display: block; }
+}
+.rx_fairy_toss {
+    position: absolute;
+
+    &::after {
+        content: "";
+        position: absolute;
+        inset: -5px auto auto -5px;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #ffd23f;
+        box-shadow: 0 0 12px 5px rgba(255, 210, 63, 0.65);
+    }
+}
+.rx_fairy_bulb { animation: rx-fairy 2.4s ease-in-out infinite; }
+@keyframes rx-fairy { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+
+// ── Santa ────────────────────────────────────────────────────────────────
+
+.rx_xmas_pit { inset: 0; }
+.rx_xmas_santa {
+    position: absolute;
+
+    .leg-l, .leg-r, .arm-l, .arm-r { transform-box: fill-box; transform-origin: 50% 4%; }
+    .arm-l { transform-origin: 82% 12%; }
+    .arm-r { transform-origin: 18% 12%; }
+    &.is-kick .leg-l { animation: rx-xmas-kick 0.34s ease-in-out infinite alternate; }
+    &.is-kick .leg-r { animation: rx-xmas-kick 0.34s ease-in-out -0.34s infinite alternate; }
+    &.is-wave .arm-r { animation: rx-xmas-wave 0.5s ease-in-out infinite alternate; }
+}
+@keyframes rx-xmas-kick { from { transform: rotate(-16deg); } to { transform: rotate(20deg); } }
+@keyframes rx-xmas-wave { from { transform: rotate(-140deg); } to { transform: rotate(-105deg); } }
+
+.rx_xmas_sleigh {
+    filter: drop-shadow(0 5px 6px rgba(0, 0, 0, 0.35));
+}
+// (These two also inside an advent door.)
+.rider { display: none; }
+.is-boarded .rider { display: inline; }
+.rx_xmas_sleigh, .rx_advent_item {
+    .legs-a { animation: rx-xmas-gallop 0.3s ease-in-out infinite alternate; }
+    .legs-b { animation: rx-xmas-gallop 0.3s ease-in-out -0.3s infinite alternate; }
+    .nose { filter: drop-shadow(0 0 4px #ff3b3b); }
+}
+@keyframes rx-xmas-gallop { from { transform: translateX(-5px); } to { transform: translateX(6px); } }
+
+.rx_xmas_dust {
+    border-radius: 50%;
+    background: #fff3b0;
+    box-shadow: 0 0 6px 2px rgba(255, 214, 102, 0.9);
+}
+
+// ── carollers ────────────────────────────────────────────────────────────
+
+.rx_xmas_caroller {
+    .sing { opacity: 0; }
+    &.is-singing .sing { animation: rx-xmas-sing 0.34s steps(1) infinite; }
+}
+@keyframes rx-xmas-sing { 0%, 100% { opacity: 1; } 55% { opacity: 0; } }
+
+.rx_xmas_note {
+    font: 700 24px/1 "Segoe UI Symbol", Arial, sans-serif;
+    text-shadow: 0 0 4px rgba(0, 0, 0, 0.7), 0 1px 2px rgba(0, 0, 0, 0.8);
+}

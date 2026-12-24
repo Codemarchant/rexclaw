@@ -50,8 +50,37 @@ export function bodyFx(body, name, a, b) {
             scrollNote(rfx, q.x, q.y - 40);
             break;
         }
+        case "confetti": { const q = p(a); rfx.confetti(q.x, q.y, 26); break; }
+        case "sparkle": { const q = p(a); rfx.stars(q.x, q.y, 5); break; }
+        case "slip": { const q = p(a); jokeSlip(rfx, q.x, q.y - 60, b); break; }
         default:
     }
+}
+
+/** A roam prop worn for `ms` (a cracker's paper crown, in `color`), on the
+ *  avatar of renderer `r`; a new one takes the last one's place. */
+export async function wearProp(r, id, ms, color) {
+    const h = await r.roamProp?.(id);
+    if (!h) return;
+    r._toyWorn?.off();
+    h.obj.traverse((o) => { if (o.isMesh && color) o.material.color?.set?.(color); });
+    h.show();
+    const worn = { off: () => { clearTimeout(worn.timer); if (r._toyWorn === worn) r._toyWorn = null; h.dispose(); } };
+    worn.timer = setTimeout(() => { h.hide(); worn.timer = setTimeout(worn.off, 500); }, ms);
+    r._toyWorn = worn;
+}
+
+/** A cracker's joke on its slip of paper: the question, then the answer. */
+function jokeSlip(rfx, x, y, { q, a }) {
+    const w = 230;
+    const n = rfx._track(el("rx_toy_slip", rfx.over));
+    place(n, Math.max(8, Math.min((n.offsetParent?.clientWidth || window.innerWidth) - w - 8, x - w / 2)), Math.max(70, y - 60), w, 0);
+    n.style.height = "auto";
+    for (const [cls, text] of [["rx_toy_slip_q", q], ["rx_toy_slip_a", a]]) el(cls, n).textContent = text;
+    n.lastElementChild.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 2200, fill: "both" });
+    n.animate([{ transform: "translateY(14px) scale(.4) rotate(-10deg)", opacity: 0 }, { transform: "rotate(-2deg)", opacity: 1, offset: 0.06 },
+        { transform: "rotate(-1deg)", opacity: 1, offset: 0.93 }, { transform: "translateY(20px) rotate(5deg)", opacity: 0 }],
+    { duration: 6200, fill: "forwards" }).finished.then(() => rfx._remove(n), () => {});
 }
 
 /** Words said into a fan: each letter shaking in the wind. */

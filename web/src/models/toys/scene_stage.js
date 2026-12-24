@@ -11,7 +11,7 @@
 // it on the tray, puts it away.
 
 import { ToyWorld, headY } from "./world";
-import { TOYS, HOOP, GOAL, POSTS, lampLight, puffHz } from "./catalog";
+import { TOYS, HOOP, GOAL, POSTS, baublesUp, lampLight, puffHz, treeRadius } from "./catalog";
 import { buildToyModel, buildHoopModel, buildGoalModel, buildPostsModel, buildTeeModel, bubbleMaterial } from "./models3d";
 import { attachPet } from "./pets3d";
 import { MountMind } from "./mounts";
@@ -19,7 +19,8 @@ import { add, bounce, dot, flatDist, len, norm, scale, sub, v3 } from "./physics
 import { playWith, idleAppeal } from "./brains";
 import { reactionFor } from "./react";
 import { overTray } from "./toybox";
-import { bodyFx } from "./body_fx";
+import { bodyFx, wearProp } from "./body_fx";
+import { RoomSnow } from "./snow";
 import { toySfx } from "./sfx";
 import { RoamFx, el } from "../roam_fx";
 
@@ -157,6 +158,7 @@ export class SceneStage extends ToyWorld {
         this.r.toyBusy = null;
         this._disco(false);
         this._night(false);
+        this._snowGone();
         this._fogPoints?.geometry.dispose();
         this._fogPoints?.material.dispose();
         this.root.removeFromParent();
@@ -774,7 +776,7 @@ export class SceneStage extends ToyWorld {
 
     _frame(dt) {
         if (this.disposed) return;
-        if (this.toys.length || this.fog.length || this.hoop || this.goal) this.step(dt);
+        if (this.toys.length || this.fog.length || this.hoop || this.goal || this.snowing) this.step(dt);
         // Whoever's riding: sat on the saddle where the animal has it now
         // (and anyone just down, lowered to the floor).
         for (const t of this.toys) if (t.def.kind === "mount") t.pet?.seat(dt);
@@ -818,7 +820,8 @@ export class SceneStage extends ToyWorld {
 
     viewAdd(t) {
         const { THREE } = this;
-        const { group, parts } = buildToyModel(THREE, t.def, t.radius);
+        const { group, parts } = buildToyModel(THREE, t.def, t.radius, t.tint);
+        parts.trim?.(baublesUp(t));
         group.position.set(t.p.x, t.p.y, t.p.z);
         this.root.add(group);
         t.view = { group, parts, sq: 0, q: new THREE.Quaternion(), lid: 0 };
@@ -1058,7 +1061,16 @@ export class SceneStage extends ToyWorld {
             // Stood on end: a rugby ball on its tee; held up to eat: a
             // banana stem up to peel, an ice cream cone up.
             const style = t.heldBy === "companion" ? t.def.food?.style : null;
-            if (t.upright) v.q.setFromUnitVectors(X_AXIS(THREE), axis.set(0, 1, 0));
+            // A cracker with a hand on its end lies the way it's held; a
+            // gingerbread person runs the way it's going, a hop from foot
+            // to foot.
+            if (t.along) v.q.setFromUnitVectors(X_AXIS(THREE), axis.set(t.along.x, t.along.y, t.along.z));
+            else if (t.flee) {
+                v.step = (v.step || 0) + dt * 5 * t.flee.speed;
+                g.position.y += Math.abs(Math.cos(v.step * Math.PI)) * 0.03;
+                v.q.setFromAxisAngle(axis.set(0, 1, 0), Math.atan2(t.flee.dir.x, t.flee.dir.z))
+                    .multiply(dq.setFromAxisAngle(axis.set(0, 0, 1), 0.24 * Math.sin(v.step * Math.PI)));
+            } else if (t.upright) v.q.setFromUnitVectors(X_AXIS(THREE), axis.set(0, 1, 0));
             else if (style === "peel") v.q.slerp(dq.setFromUnitVectors(axis.set(-1, 0, 0), new THREE.Vector3(0, 1, 0)), Math.min(1, dt * 8));
             else if (style === "lick") v.q.slerp(IDENTITY(THREE), Math.min(1, dt * 8));
             else if (style === "bottle") {
@@ -1103,6 +1115,8 @@ export class SceneStage extends ToyWorld {
             if (p.cap) p.cap.visible = !t.opened;
             if (p.steam) p.steam.visible = !t.bad && t.left > 0.05;
             if (!v.light) p.tick?.(dt, this.time);
+            // The flurry in a snow globe, as long as it's snowing out here.
+            p.flurry?.(dt, this.time - (t.flurryAt ?? -99));
             if (p.sticks) this._sticks(t, v);
             if (p.scoop && t.left < 0.4) s *= Math.max(0.3, Math.sqrt(t.left / 0.4));
             if (t.def.kind === "bubble") s = 1;
@@ -1134,6 +1148,33 @@ export class SceneStage extends ToyWorld {
         this._drawFog(dt);
         this._drawDisco(dt);
         this._drawNight(dt);
+        // A shaken globe's snow, till it has melted.
+        if (this.snowT > 0 && !this.snow) this.snow = new RoomSnow(this);
+        if (this.snow) {
+            this.snow.step(dt);
+            if (this.snowT <= 0 && !this.snow.lying) this._snowGone();
+        }
+    }
+
+    _snowGone() {
+        this.snow?.dispose();
+        this.snow = null;
+    }
+
+    onPresentOpen(t) {
+        t.view?.parts.open?.();
+        const q = this.page(t.p);
+        this.rfx.confetti(q.x, q.y - 20, 26);
+    }
+
+    /** A bauble went up on the tree (brains_christmas.js), at baubleSpot. */
+    onTrim(t) { t.view?.parts.trim?.(baublesUp(t)); }
+
+    baubleSpot(t, b) {
+        const r = treeRadius(b.y);
+        const p = new this.THREE.Vector3(Math.sin(b.a) * r, b.y - t.radius, Math.cos(b.a) * r);
+        if (t.view) p.applyQuaternion(t.view.q);
+        return add(t.p, p);
     }
 
     /** A pet: where its mind has it, facing the way it's going, its bones
@@ -1532,7 +1573,7 @@ export class SceneStage extends ToyWorld {
         // Fading out: as it was.
         if (!on.length) return;
         u.veil.value = Math.max(...on.map((t) => t.def.lamp.night));
-        const sky = on.find((t) => t.def.lamp.stars), fire = on.find((t) => t.def.lamp.fire || t.def.lamp.bats);
+        const sky = on.find((t) => t.def.lamp.stars), fire = on.find((t) => t.def.lamp.fire || t.def.lamp.bats || t.def.lamp.trims);
         if (sky) {
             const colors = sky.def.shades[sky.shade || 0].sky;
             u.spin.value = sky.view?.parts.spin || 0;
@@ -1911,6 +1952,8 @@ class SceneBody {
 
     fx(name, a, b) { bodyFx(this, name, a, b); }
 
+    wear(id, ms, color) { wearProp(this.r, id, ms, color); }
+
     note(text, opts) { this.stage.box?.note?.(text, { ...opts, who: this.id }); }
 }
 
@@ -1989,6 +2032,9 @@ class PeerBody extends SceneBody {
         run.catch(() => {});
         return run;
     }
+
+    // (A prop goes on the main companion's avatar only.)
+    wear() { /* no */ }
 
     rest() { this.r.stopPeerGesture?.(this.id, { toy: true }); }
     emotion(name) { this.r.setPeerEmotion?.(this.id, name, { marks: false }); }

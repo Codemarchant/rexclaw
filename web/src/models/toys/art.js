@@ -13,6 +13,7 @@
 // gradient id (removing the first breaks the second in some engines).
 
 import { TOYS, PUMPKIN_FACES, lampLight } from "./catalog";
+import { christmasArt } from "./art_christmas";
 
 let uidSeq = 0;
 const uid = () => `rxt${(++uidSeq).toString(36)}`;
@@ -668,6 +669,8 @@ ${inked("M42 -8 H51 V8 H42 Z", "#b45309", "#78350f")}
 <path d="M-26 -26 C-18 -36 -4 -40 8 -38" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" opacity=".7"/>`);
     },
 };
+
+Object.assign(DRAW, christmasArt({ INK, INK_W, uid, inked, ball, svg, lampSvg, lampState, halo, steam }));
 
 // The animals aren't drawn by hand: each has pictures of its own model
 // (assets/toys/pets/<id>.png for the tray, <id>_<pose>.png for the desktop;

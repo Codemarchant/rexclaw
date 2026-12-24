@@ -8,7 +8,7 @@ import { _t } from "../lib/i18n";
 import {
     ROAM, LIB, rand, pick, clamp, bonePage, headPage, centre, faces, floorSpot, besideIt, everyFrame, ground,
 } from "./roam_gags";
-import { season, easterTime, halloweenTime, christmasTime, newYearTime, toNewYearS } from "./roam_seasons";
+import { season, easterTime, halloweenTime, decemberTime, newYearTime, toNewYearS } from "./roam_seasons";
 
 // Thunder comes after the flash by the strike's distance over the speed of
 // sound (343 m/s in air at 20 °C); the strikes land this far off (km, by
@@ -609,7 +609,7 @@ export const SEASON_GAG_ACTIONS = [
     { id: "blossom", group: "season", weight: () => 6 * season("blossom"), cooldown: 300, when: ground, run: blossom },
     { id: "easter_egg_hunt", group: "holiday", weight: 12, cooldown: 900, when: (d) => d.onFloor && easterTime(), run: eggHunt },
     { id: "halloween_bedsheet_ghost", group: "holiday", weight: 12, cooldown: 900, when: (d) => d.onFloor && halloweenTime(), run: sheetGhost },
-    { id: "christmas_santa_hat", group: "holiday", weight: 12, cooldown: 900, when: (d) => d.onFloor && christmasTime(), run: christmasPresent },
+    { id: "christmas_santa_hat", group: "holiday", weight: 12, cooldown: 900, when: (d) => d.onFloor && decemberTime(), run: christmasPresent },
     // Also started by the director in the last seconds of the year.
     { id: "new_year_fireworks", group: "holiday", weight: 10, cooldown: 600, when: (d) => ground(d) && newYearTime(), run: newYearFireworks },
     { id: "boomerang", group: "art", weight: 4, cooldown: 150, when: ground, run: boomerang },

@@ -11,6 +11,7 @@ import "./styles/text_full_view.scss";
 import "./styles/share_popover.scss";
 import "./styles/mascot.scss";
 import "./styles/roam_games.scss";
+import "./styles/roam_christmas.scss";
 import "./styles/toys.scss";
 import "./styles/memory_galaxy.scss";
 import "./styles/stage.scss";

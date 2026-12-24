@@ -53,6 +53,9 @@ In the desktop app, pop the avatar out as a frameless, always-on-top overlay tha
 **Roaming**  
 Between calls the mascot can leave its window and wander your whole screen: walking along the bottom and over your windows, napping while you're away, fishing up icons, and playing with what's on screen and dancing to your music when you turn those on (Mascot settings → Roaming).
 
+**Christmas**  
+From 1 December to 6 January the toy box has a Christmas tab: a tree that gets one more bauble each day of advent, a snow globe that makes it snow for real, a cracker you pull together, mystery presents, and a gingerbread person who won't be eaten without a chase. Through December, roaming companions also open an advent door a day, string fairy lights along your windows, and get visits from Santa and the crew's carollers.
+
 **Hotkeys**  
 Rebindable shortcuts for calls, mute, screen share and every mascot control, system-wide in the desktop app (Settings → Hotkeys).
 

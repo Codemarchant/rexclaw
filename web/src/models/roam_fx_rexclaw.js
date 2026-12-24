@@ -149,6 +149,12 @@ const GULL = `<svg viewBox="0 0 130 90" overflow="visible">
 <path d="M76 26 C80 14 104 14 108 26 Z" fill="#1e3a8a"/><path d="M72 27 H112" stroke="#d4a017" stroke-width="3"/><circle cx="92" cy="18" r="3.5" fill="#d4a017"/>
 </svg>`;
 
+/** Everyone's drawing, with its width and height (viewBox units). */
+export const CREW_ART = {
+    frog: [FROG, 100, 90], lobster: [LOBSTER, 140, 110], gull: [GULL, 130, 90],
+    ship: [SHIP, 430, 300], shark: [SHARK, 330, 150], whale: [WHALE, 440, 200], kraken: [KRAKEN_EYE, 220, 150], chest: [CHEST, 120, 100],
+};
+
 /** A drawing on a layer: placed by its centre each frame (moveTo), turned
  *  and scaled about it. */
 function actor(fx, layer, cls, svg, w, h) {
@@ -471,10 +477,10 @@ Object.assign(RoamFx.prototype, {
     /** One of the crew dropping by: "frog" (Sal), "lobster" (Rex) or "gull"
      *  (the Seagull Admiral), `w` px wide. */
     crewmate(kind, w) {
-        const art = { frog: [FROG, 100, 90], lobster: [LOBSTER, 140, 110], gull: [GULL, 130, 90] }[kind];
+        const art = CREW_ART[kind];
         const a = actor(this, this.over, `rx_roam_crew rx_roam_crew--${kind}`, art[0], w, w * art[2] / art[1]);
         return a;
     },
 });
 
-export { tween, rand as fxRand, pick as fxPickAny };
+export { actor, tween, rand as fxRand, pick as fxPickAny };

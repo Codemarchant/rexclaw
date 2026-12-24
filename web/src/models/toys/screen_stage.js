@@ -12,13 +12,14 @@
 // cursor in cursorAt() even while it doesn't (where to throw things back).
 
 import { ToyWorld, headY } from "./world";
-import { TOYS, HOOP, GOAL, POSTS, lampLight, puffHz, BOO_S, BATS_ROUND, BATS_OUT, BAT_OUT_S, BAT_HZ, BAT_SPAN } from "./catalog";
+import { TOYS, HOOP, GOAL, POSTS, lampLight, puffHz, BOO_S, BATS_ROUND, BATS_OUT, BAT_OUT_S, BAT_HZ, BAT_SPAN, SNOW_S, baublesUp, treeRadius } from "./catalog";
 import { toyArt, fanBox } from "./art";
 import { add, bounce, sub, v3 } from "./physics";
 import { playWith, idleAppeal } from "./brains";
 import { reactionFor } from "./react";
 import { overTray } from "./toybox";
-import { bodyFx } from "./body_fx";
+import { bodyFx, wearProp } from "./body_fx";
+import { DeskSnow } from "./snow";
 import { toySfx } from "./sfx";
 import { el } from "../roam_fx";
 
@@ -505,7 +506,28 @@ export class ScreenStage extends ToyWorld {
     /** A toy's drawing as it is now (a fan's height, a lamp on or off in
      *  its shade, a banana's peel). */
     _redraw(t) {
-        if (t.view) t.view.e.innerHTML = toyArt(t.def.id, { headY: headY(t), on: t.on, shade: t.shade || 0, peeled: t.peeled || 0 });
+        if (t.view) t.view.e.innerHTML = toyArt(t.def.id, { headY: headY(t), on: t.on, shade: t.shade || 0, peeled: t.peeled || 0, baubles: baublesUp(t), tint: t.tint });
+    }
+
+    /** A bauble went up on the tree (brains_christmas.js), at baubleSpot. */
+    onTrim(t) { this._redraw(t); }
+
+    baubleSpot(t, b) {
+        return { x: t.p.x + Math.sin(b.a) * treeRadius(b.y), y: t.p.y - t.radius + b.y, z: 0 };
+    }
+
+    onPresentOpen(t) {
+        t.view?.e.classList.add("is-open");
+        const q = this.toPx(t.p);
+        this.d.fx.confetti(q.x, q.y - 20, 26);
+    }
+
+    /** Something on the run has landed: on the window top under it, if
+     *  there is one (_ride and petFloor keep it there). */
+    footing(t) {
+        const l = this._ledges.find((x) => t.p.x >= x.x0 && t.p.x <= x.x1 && Math.abs(t.p.y - t.radius - x.y) < 0.08);
+        const w = l && this.d.world.window(l.win);
+        t.surf = w ? { id: l.id, win: l.win, at: { x: w.x, y: w.y } } : null;
     }
 
     onPeel(t) { this._redraw(t); }
@@ -560,7 +582,7 @@ export class ScreenStage extends ToyWorld {
         // Nothing out (most of a roam): nothing to do. (One more step once
         // the last toy goes, so a mirror ball's light on the fx canvas is
         // cleared.)
-        if (!(this.toys.length || this.fog.length || this.hoop || this.goal || this.fxCanvas?._drawn)) {
+        if (!(this.toys.length || this.fog.length || this.hoop || this.goal || this.snowing || this.fxCanvas?._drawn)) {
             if (this._wind) { this._wind = null; this.d.r.setToyWind?.(null); }
             return;
         }
@@ -797,6 +819,17 @@ export class ScreenStage extends ToyWorld {
                 t.angle *= Math.exp(-dt * 10);
                 deg = (-t.angle * 180) / Math.PI;
             }
+            // A cracker with a hand on its end lies the way it's held; a
+            // gingerbread person on the run, a hop from foot to foot.
+            if (t.along) {
+                t.angle = Math.atan2(t.along.y, t.along.x);
+                deg = (-t.angle * 180) / Math.PI;
+            } else if (t.flee) {
+                t.angle = 0;
+                v.step = (v.step || 0) + dt * 5 * t.flee.speed;
+                deg = 14 * Math.sin(v.step * Math.PI);
+                c.y -= Math.abs(Math.cos(v.step * Math.PI)) * 0.03 * k;
+            }
             if (t.upright) deg = -90;
             else if (style === "peel") deg = 55;
             // A pet: upright, facing the way it's going, in the picture of
@@ -837,6 +870,8 @@ export class ScreenStage extends ToyWorld {
                 v.e.classList.toggle("is-puffing", !!t.puffing);
                 v.cls = cls;
             }
+            // The flurry in a snow globe, as long as it's snowing out here.
+            if (def.kind === "globe") v.e.classList.toggle("is-flurry", this.time - (t.flurryAt ?? -99) < SNOW_S);
             if (def.vessel) {
                 // What's in it goes down (art.js .rx_fill); a bottle's cap
                 // comes off.
@@ -870,7 +905,13 @@ export class ScreenStage extends ToyWorld {
                 });
             }
         }
-        if (!this.fog.length && !disco && !night.length) {
+        // A shaken globe's snow, till it has melted.
+        if (this.snowT > 0 && !this.snow) this.snow = new DeskSnow(this);
+        if (this.snow) {
+            this.snow.step(dt);
+            if (this.snowT <= 0 && !this.snow.lying) this.snow = null;
+        }
+        if (!this.fog.length && !disco && !night.length && !this.snow) {
             if (cv._drawn) { cv.getContext("2d").clearRect(0, 0, cv.width, cv.height); cv._drawn = false; }
             return;
         }
@@ -900,6 +941,7 @@ export class ScreenStage extends ToyWorld {
             g.fillRect(c.x - rr, c.y - rr, rr * 2, rr * 2);
         }
         if (disco) this._drawDisco(g, disco, W, H);
+        this.snow?.draw(g);
     }
 
     /** The mirror ball on the desktop: beams fanning from it in turning
@@ -979,6 +1021,7 @@ export class ScreenStage extends ToyWorld {
             if (L.fire) this._fire2d(g, t, dt);
             if (L.stars) this._sky2d(g, t, W, H, dt);
             if (L.bats) this._pumpkinGlow2d(g, t);
+            if (L.trims) this._treeGlow2d(g, t);
         }
         g.restore();
         // (Black: over the glow, not added to it.)
@@ -998,6 +1041,20 @@ export class ScreenStage extends ToyWorld {
         const grad = g.createRadialGradient(c.x, c.y, 0, c.x, c.y, R);
         grad.addColorStop(0, rgba(col, Math.min(0.8, 0.28 * flick)));
         grad.addColorStop(0.4, rgba(col, Math.min(0.35, 0.1 * flick)));
+        grad.addColorStop(1, rgba(col, 0));
+        g.fillStyle = grad;
+        g.fillRect(c.x - R, c.y - R, R * 2, R * 2);
+    }
+
+    /** The Christmas tree's light on the dark screen: a wide soft pool round
+     *  it, breathing slowly (by eye). */
+    _treeGlow2d(g, t) {
+        const c = this.toPx(add(t.p, v3(0, 0.7, 0)));
+        const col = lampLight(t.def, t.shade || 0).color;
+        const R = 1.9 * this.k, k = 0.92 + 0.08 * Math.sin(this.time * 1.3);
+        const grad = g.createRadialGradient(c.x, c.y, 0, c.x, c.y, R);
+        grad.addColorStop(0, rgba(col, 0.3 * k));
+        grad.addColorStop(0.45, rgba(col, 0.1 * k));
         grad.addColorStop(1, rgba(col, 0));
         g.fillStyle = grad;
         g.fillRect(c.x - R, c.y - R, R * 2, R * 2);
@@ -1303,6 +1360,8 @@ class ScreenBody {
     }
 
     fx(name, a, b) { bodyFx(this, name, a, b); }
+
+    wear(id, ms, color) { wearProp(this.d.r, id, ms, color); }
 
     note(text, opts) { this.stage.box?.note?.(text, opts); }
 }

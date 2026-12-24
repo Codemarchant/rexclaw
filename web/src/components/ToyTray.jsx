@@ -1,7 +1,7 @@
 import React from "react";
 import { _t } from "../lib/i18n";
 import { useReactive } from "../lib/reactive";
-import { TOY_CATEGORIES, trayToys } from "../models/toys/catalog";
+import { toyTabs, trayToys } from "../models/toys/catalog";
 import { toyIcon } from "../models/toys/art";
 
 // A press that moves this far is a drag out of the tray; less is a click.
@@ -15,12 +15,13 @@ export default function ToyTray({ box, variant = "full" }) {
     const st = useReactive(box.state);
     // (Mounts need a room to ride through: not on the roaming desktop. The
     // tab left open from the room view falls back to the first one there.)
-    const tabs = TOY_CATEGORIES.filter((c) => !c.room || st.stage !== "screen");
+    const tabs = toyTabs({ room: st.stage !== "screen" });
     const cat = tabs.some((c) => c.id === st.cat) ? st.cat : tabs[0].id;
     const toys = trayToys(cat);
     // One line per tab, about that tab's things (putting away is on the
     // bin's tooltip).
     const hint = {
+        christmas: _t("Click the tree to light it, shake the snow globe to make it snow, hold a cracker out to them to pull it, and click a present to open it."),
         treats: _t("Hold a treat up to their mouth to feed them, or click to toss it over."),
         play: _t("Grab a ball and throw it, or leave it lying about for them."),
         gadgets: _t("Click a gadget to switch it on; scroll over it to turn it, Shift + scroll to raise or lower the fan."),

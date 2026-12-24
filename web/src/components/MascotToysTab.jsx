@@ -1,6 +1,6 @@
 import React from "react";
 import { _t } from "../lib/i18n";
-import { TOY_CATEGORIES, trayToys } from "../models/toys/catalog";
+import { toyTabs, trayToys } from "../models/toys/catalog";
 import { toyIcon } from "../models/toys/art";
 
 /** Mascot settings window → Toys: the whole toy box, picked from here
@@ -38,7 +38,7 @@ export default function MascotToysTab({ mascot, alive, send }) {
                 </button>
             </fieldset>
         </section>
-        {TOY_CATEGORIES.map((c) => (
+        {toyTabs().map((c) => (
             <section key={c.id}>
                 <h3><i className={"fa " + c.icon} /> {_t(c.label)}</h3>
                 <fieldset disabled={!alive}>

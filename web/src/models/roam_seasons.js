@@ -106,6 +106,30 @@ export function christmasTime(date = new Date()) {
     return date.getMonth() === 11 && date.getDate() >= 18 && date.getDate() <= 26;
 }
 
+/** All of December: the Christmas gags. */
+export function decemberTime(date = new Date()) {
+    return date.getMonth() === 11;
+}
+
+/** December up to Twelfth Night (6 January), when the decorations come
+ *  down: the toy box's Christmas tab. */
+export function festiveTime(date = new Date()) {
+    return date.getMonth() === 11 || (date.getMonth() === 0 && date.getDate() <= 6);
+}
+
+/** The advent calendar's door today, 1 to 24, or 0 when it's over (or not
+ *  begun). */
+export function adventDay(date = new Date()) {
+    return date.getMonth() === 11 && date.getDate() <= 24 ? date.getDate() : 0;
+}
+
+/** Presents may be opened: from Christmas Eve's evening on. (Outside
+ *  December there's nothing to wait for.) */
+export function presentsTime(date = new Date()) {
+    if (date.getMonth() !== 11) return true;
+    return date.getDate() > 24 || (date.getDate() === 24 && date.getHours() >= 18);
+}
+
 /** New Year's Eve from the evening into the small hours. */
 export function newYearTime(date = new Date()) {
     return (date.getMonth() === 11 && date.getDate() === 31 && date.getHours() >= 18)

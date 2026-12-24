@@ -1145,6 +1145,87 @@ def toy_sprinkle(b, legs):
     return one
 
 
+# Christmas (the toy box's December tab): a snow globe shaken up, a present
+# shaken by the ear, an end of a cracker pulled, a bauble hung on a tree.
+@toy_clip("shake", 1.2)
+def toy_shake(b, legs):
+    """A snow globe in both hands in front of the chest, shaken: four
+    quick shakes a loop (≈3.3 a second, by eye), the eyes on it."""
+    hold = hold_pose(b, SMALL_GAP)
+
+    def loop(t):
+        s, c = wave(t, 0.3), wave(t, 0.3, 0.25)
+        jolt = V(up=0.05 * s, right=0.018 * c)
+        return add(hold, arm_L={"hand": jolt}, arm_R={"hand": jolt},
+                   spine=rot(pitch=1.5 * s), head=rot(pitch=6, roll=2 * c), hips_off=V(up=-0.012 + 0.008 * s))
+    return loop
+
+
+@toy_clip("shake_ear", 2.4)
+def toy_shake_ear(b, legs):
+    """A box held up beside the right ear: rattled three times (0.2 to
+    1.1 s into the loop), then held still, listening."""
+    rest = standing(b)
+
+    def loop(t):
+        go = seg(t, 0.15, 0.25) * (1 - seg(t, 1.05, 1.15))
+        s = wave(t, 0.3) * go
+        mid = at(b.head, right=0.27 + 0.03 * s, up=0.03 + 0.02 * s, fwd=0.14)
+        return mix(rest, Pose(
+            spine=rot(pitch=1, yaw=-4), neck=rot(roll=5), head=rot(roll=11, yaw=5, pitch=3 - 3 * go),
+            arm_L=arm("L", mid + V(right=-0.09, up=-0.05, fwd=0.05), V(right=0.8, up=0.7), V(right=1, fwd=-0.2),
+                      V(right=-0.6, up=-1, fwd=0.2)),
+            arm_R=arm("R", mid + V(right=0.1, up=-0.05), V(up=1, fwd=0.2), V(right=-1),
+                      V(right=1, up=-1, fwd=-0.1)),
+            fingers_L=dict(CLAW), fingers_R=dict(CLAW),
+        ), 1.0)
+    return loop
+
+
+@toy_clip("tug", 1.2)
+def toy_tug(b, legs):
+    """One end of a cracker held out in the right fist and pulled: leaned
+    back off it, the arm straining, the left hand up for balance."""
+    rest = standing(b)
+
+    def loop(t):
+        s, q = wave(t, 1.2), wave(t, 0.15)
+        return mix(rest, Pose(
+            hips=rot(pitch=-4), hips_off=V(up=-0.05, fwd=-0.05 - 0.012 * s),
+            spine=rot(pitch=-5 - 1.5 * s), neck=rot(pitch=3), head=rot(pitch=4, roll=5),
+            arm_R=arm("R", at(b.chest, right=0.05, up=-0.04 + 0.004 * q, fwd=0.42 - 0.02 * s), V(fwd=1, up=0.1), V(right=-1),
+                      V(right=1, up=-0.7, fwd=-0.2)),
+            arm_L=arm("L", at(b.chest, right=-0.3, up=0.02, fwd=0.2), V(up=1, right=-0.4), V(fwd=1),
+                      V(right=-1, up=-1, fwd=-0.2)),
+            fingers_R=dict(FIST), fingers_L=dict(OPEN),
+        ), 1.0)
+    return loop
+
+
+@toy_clip("hang_up", 2.4)
+def toy_hang_up(b, legs):
+    """A bauble hung on a tree: up on the toes, the right arm reaching up
+    and out with a pinch (let go ≈1.1 s, brains HANG_MS), the head back to
+    see, then down again."""
+    rest = standing(b)
+
+    def reach(open_):
+        return Pose(
+            hips_off=V(up=0.015), spine=rot(pitch=1), chest=rot(roll=-3), neck=rot(pitch=-6), head=rot(pitch=-12),
+            arm_R=arm("R", at(b.sh_R, right=-0.04, up=0.3, fwd=0.36), V(up=0.7, fwd=1), V(right=-1),
+                      V(right=1, up=-0.8, fwd=-0.1)),
+            arm_L=arm("L", at(b.chest, right=-0.12, up=-0.1, fwd=0.2), V(up=0.8, right=0.5), V(right=1),
+                      V(right=-1, up=-0.8, fwd=-0.2)),
+            fingers_R=dict(OPEN) if open_ else dict(PINCH), fingers_L=dict(RELAXED_FINGERS),
+        )
+
+    def one(t):
+        p = blend(rest, reach(False), seg(t, 0.0, 0.75, ease=smooth))
+        p = blend(p, reach(True), seg(t, 1.1, 1.3, ease=smooth))
+        return blend(p, rest, seg(t, 1.6, 2.4))
+    return one
+
+
 # Small pets (drawn by the app: a cat, a dog or a rabbit about 0.3 m tall
 # on the floor, a bird): crouching to stroke one, cradling one against the
 # chest, and a forearm held out for a bird to perch on.
@@ -1950,6 +2031,27 @@ def pat(b, legs):
             arm_R=arm("R", hands["R"], V(fwd=1, right=-0.15), V(right=-1), V(right=1, up=-1, fwd=-0.2)),
             fingers_L=dict(FLAT), fingers_R=dict(FLAT),
             look=at(b.hips, up=0.1, fwd=0.6), look_weight=0.5,
+        ), 1.0)
+    return loop
+
+
+@clip("heave", 1.6)
+def heave(b, legs):
+    """Hauling on something stuck in front of them (a pair of boots in a
+    chimney): both fists on it, a lean in, then the whole weight thrown
+    back, once a loop."""
+    rest = stand(b)
+
+    def loop(t):
+        k = 0.5 - 0.5 * wave(t, 1.6, 0.25)     # 0 leaned in … 1 hauled back
+        q = 0.006 * wave(t, 0.1) * k
+        hands = at(b.chest, up=-0.06 + q, fwd=0.4 + 0.03 * (1 - k))
+        return mix(rest, Pose(
+            hips=rot(pitch=6 - 14 * k), hips_off=V(up=-0.09 - 0.03 * k, fwd=0.02 - 0.12 * k),
+            spine=rot(pitch=8 - 16 * k), neck=rot(pitch=2 * k), head=rot(pitch=-4 + 6 * k),
+            arm_L=arm("L", hands + V(right=-0.07), V(fwd=1), V(right=1), V(right=-1, up=-0.6, fwd=-0.2)),
+            arm_R=arm("R", hands + V(right=0.07), V(fwd=1), V(right=-1), V(right=1, up=-0.6, fwd=-0.2)),
+            fingers_L=dict(FIST), fingers_R=dict(FIST),
         ), 1.0)
     return loop
 

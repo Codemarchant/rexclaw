@@ -14,8 +14,10 @@
 
 import { _t } from "../../lib/i18n";
 import { TOYS, HOOP, GOAL, POSTS, tasteOf } from "./catalog";
+import { presentsTime } from "../roam_seasons";
 import { GRAVITY, MAX_THROW, add, dist, flatDist, len, norm, scale, solveLaunch, sub, v3 } from "./physics";
 import { toySfx } from "./sfx";
+import { pullCracker, runaway, shakeGlobe, trimTree, unwrapOrGuess } from "./brains_christmas";
 
 const VRMA = "/assets/vrma";
 const TOY = (n) => `${VRMA}/toys/${n}.vrma`;
@@ -34,6 +36,7 @@ export const CLIP = {
     warmHands: TOY("warm_hands"), stargaze: TOY("stargaze"), peerIn: TOY("peer_in"), sprinkle: TOY("sprinkle"),
     petStrokeIn: TOY("pet_stroke_in"), petStroke: TOY("pet_stroke"), petStrokeOut: TOY("pet_stroke_out"),
     petCradle: TOY("pet_cradle"), petPerchIn: TOY("pet_perch_in"), petPerch: TOY("pet_perch"),
+    shake: TOY("shake"), shakeEar: TOY("shake_ear"), tug: TOY("tug"), hangUp: TOY("hang_up"),
     eat: ROAM("eat"), kick: LIB("Kick"),
     clap: LIB("Clapping"), jump: LIB("Jump"), surprised: LIB("Surprised"), sad: LIB("Sad"),
     thinking: LIB("Thinking"), peace: LIB("VRMA_03_peace_sign"), spin: LIB("VRMA_05_spin"),
@@ -291,11 +294,13 @@ async function eat(body, toy, ctx, why) {
         const [how, secs] = food.hard ? ["try to bite into it (ship's biscuit is famously hard)", () => 8]
             : EATING[style === "catch" && why === "offer" ? "pop" : style];
         const fave = tasteOf(body.key, def.id) >= 2 ? " It's one of your favourite things." : "";
-        startNote(body, why, `${cameBy(toy, why)} You're about to ${how}.${fave}`, secs(food) * 1000);
+        startNote(body, why, `${cameBy(toy, why)} You're about to ${food.how || how}.${fave}`, secs(food) * 1000);
     }
     body.faceUser();
     body.lookAt(body.hand(grip === "left" ? "left" : "right"), 900);
     await body.wait(400, ctx);
+    // A gingerbread person has other plans.
+    if (food.runs && !toy.tame && !(await runaway(body, toy, ctx))) { body.rest(); return; }
     if (style === "catch" && why !== "offer" && why !== "missed") return tossAndCatch(body, toy, ctx, taste, why);
     if (style === "peel" && !toy.peeled) await peelIt(body, toy, ctx);
     if (food.hard) {
@@ -933,7 +938,7 @@ async function catchBall(body, toy, ctx) {
     else await playWith(body, toy, "caught", ctx);
 }
 
-const CATCHABLE = new Set(["food", "ball", "plush", "bottle", "wand", "fetch"]);
+const CATCHABLE = new Set(["food", "ball", "plush", "bottle", "wand", "fetch", "globe", "present", "cracker"]);
 
 /** Food held out to their mouth: taken, and eaten from the hand. */
 async function takeOffered(body, toy, ctx) {
@@ -1501,9 +1506,13 @@ export async function playWith(body, toy, why, ctx, part = null) {
     if (kind === "mount") return undefined;
     if (kind === "fetch" && (why === "fetch" || why === "dropped" || why === "idle" || why === "caught")) return playFetch(body, toy, ctx, why);
     if (why === "hit") return bonked(body, toy, ctx, part);
+    if (kind === "cracker" && why === "offer") return pullCracker(body, toy, ctx, why);
     if (why === "offer") return takeOffered(body, toy, ctx);
     if (why === "thrown") return catchBall(body, toy, ctx);
     switch (kind) {
+        case "globe": return shakeGlobe(body, toy, ctx, why);
+        case "present": return unwrapOrGuess(body, toy, ctx, why, part);
+        case "cracker": return pullCracker(body, toy, ctx, why);
         case "food": return eat(body, toy, ctx, why);
         case "ball":
             if (toy.def.posts) return kickConversion(body, toy, ctx, why);
@@ -1518,6 +1527,7 @@ export async function playWith(body, toy, why, ctx, part = null) {
             if (toy.def.lamp.fire) return toy.on ? byTheFire(body, toy, ctx, why) : undefined;
             if (toy.def.lamp.stars) return toy.on ? stargaze(body, toy, ctx, why) : undefined;
             if (toy.def.lamp.bats) return toy.on ? peekPumpkin(body, toy, ctx, why) : undefined;
+            if (toy.def.lamp.trims) return toy.on ? trimTree(body, toy, ctx, why) : undefined;
             if (toy.def.id === "aquarium") return visitTank(body, toy, ctx, why);
             return toy.on && why === "on" ? admireLamp(body, toy, ctx) : undefined;
         case "chest": return openChest(body, toy, ctx);
@@ -1560,8 +1570,17 @@ function appeal(toy, stage, from) {
     if (k === "lamp" && toy.def.lamp.stars) return toy.on ? 8 : 0;
     if (k === "lamp" && toy.def.lamp.bats) return toy.on ? 6 : 0;
     if (toy.def.id === "aquarium") return toy.resting ? (toy.fed ? 6 : 16) : 0;
+    // The tree to look at, a cracker to pull, a present they can't leave
+    // alone (guessed at once; opened when it's time), the globe when the
+    // last snow's gone.
+    if (k === "lamp" && toy.def.lamp.trims) return toy.on ? 6 : 0;
+    if (k === "cracker") return toy.resting ? 12 : 0;
+    if (k === "present") return toy.resting && !toy.opened && (!toy.guessed || presentsTime()) ? 14 : 0;
+    if (k === "globe") return toy.resting && !stage.snowing ? 5 : 0;
     if (k === "coin") return 0;
     return 0;
 }
 
 export { GRAVITY, MAX_THROW, TOYS, HOOP, GOAL };
+// (For brains_christmas.js.)
+export { GRAB_MS, EAT_REACH_MS, cameBy, fetchToy, frameWith, sized, startNote };

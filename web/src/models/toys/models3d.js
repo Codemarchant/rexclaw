@@ -10,6 +10,7 @@
 // them to their aim. `parts` names what the stage animates.
 
 import { puffHz, PUMPKIN_FACES, PUMPKIN_LID, BOO_S, BATS_ROUND, BATS_OUT, BAT_OUT_S, BAT_HZ, BAT_SPAN } from "./catalog";
+import { buildChristmas, buildTree } from "./models3d_christmas";
 
 let GRAD = null;
 
@@ -42,7 +43,8 @@ function canvasTex(THREE, w, h, draw) {
 
 const rand = (a, b) => a + Math.random() * (b - a);
 
-export function buildToyModel(THREE, def, radius = def.radius) {
+/** `tint`: a toy's own colour (a bauble's). */
+export function buildToyModel(THREE, def, radius = def.radius, tint = null) {
     const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, gradientMap: toonRamp(THREE), ...extra });
     const g = new THREE.Group();
     const parts = {};
@@ -348,8 +350,21 @@ export function buildToyModel(THREE, def, radius = def.radius) {
         case "galaxy":
         case "aquarium":
         case "pumpkin":
+        case "tree":
             buildLamp(THREE, def, r, g, parts, add, toon);
             break;
+        case "bauble":
+        case "snowglobe":
+        case "present":
+        case "cracker":
+        case "gingerbread":
+        case "candycane":
+        case "mincepie": {
+            const basic = (color, extra = {}) => new THREE.MeshBasicMaterial({ color, toneMapped: false, ...extra });
+            buildChristmas(THREE, def, r, g, parts, { add, toon, basic, canvasTex }, tint);
+            break;
+        }
+        case "cocoa":
         case "noodles":
         case "tea":
         case "coffee":
@@ -962,6 +977,30 @@ function buildVessel(THREE, def, r, g, parts, add, toon) {
             steamAt([[0, floor + 0.09, 0], [-0.012, floor + 0.09, 0.01]]);
             break;
         }
+        case "cocoa": {
+            // The tea's mug in red with a white band, cocoa with
+            // marshmallows bobbing on it.
+            const red = toon("#c81e3a", { side: THREE.DoubleSide });
+            add(new THREE.CylinderGeometry(0.04, 0.038, 0.09, 28, 1, true), red, 0, floor + 0.045, 0);
+            add(new THREE.CylinderGeometry(0.038, 0.038, 0.004, 28), red, 0, floor + 0.002, 0);
+            add(new THREE.CylinderGeometry(0.0402, 0.0394, 0.022, 28, 1, true), toon("#fffaf0"), 0, floor + 0.048, 0);
+            add(new THREE.TorusGeometry(0.04, 0.0025, 6, 28), red, 0, floor + 0.09, 0).rotation.x = Math.PI / 2;
+            add(new THREE.TorusGeometry(0.022, 0.006, 8, 16, Math.PI), red, 0.04, floor + 0.045, 0).rotation.z = -Math.PI / 2;
+            const f = fill(floor + 0.004);
+            const cocoa = new THREE.Mesh(new THREE.CylinderGeometry(0.0375, 0.0365, 0.076, 24), toon("#6b3d1e"));
+            cocoa.position.y = 0.038;
+            f.add(cocoa);
+            const puff = toon("#fff7f3");
+            for (let i = 0; i < 7; i++) {
+                const a = (i / 6) * Math.PI * 2, q = i === 6 ? 0 : 0.021;
+                const m = new THREE.Mesh(new THREE.CylinderGeometry(0.0072, 0.0072, 0.01, 12), i % 3 === 1 ? toon("#fbcfe0") : puff);
+                m.position.set(Math.cos(a) * q, 0.079, Math.sin(a) * q);
+                m.rotation.set(rand(-0.6, 0.6), 0, rand(-0.6, 0.6));
+                f.add(m);
+            }
+            steamAt([[0, floor + 0.092, 0], [-0.014, floor + 0.092, 0.01]]);
+            break;
+        }
         case "coffee": {
             // A takeaway cup: paper, a card sleeve, a lid with a sip hole.
             const h = 0.13, mid = floor + h / 2;
@@ -1318,6 +1357,9 @@ function buildLamp(THREE, def, r, g, parts, add, toon) {
         case "pumpkin":
             buildPumpkin(THREE, g, parts, add, toon, basic, floor);
             break;
+        case "tree":
+            buildTree(THREE, g, parts, { toon, basic, softDot, floor });
+            break;
         default:
             break;
     }
@@ -1349,6 +1391,7 @@ function buildLamp(THREE, def, r, g, parts, add, toon) {
         }
         if (parts.aquarium) parts.aquarium({ on, shade, light: lightColor });
         if (parts.pumpkin) parts.pumpkin({ on, shade });
+        if (parts.tree) parts.tree({ on, shade });
         if (parts.neon) parts.neon(on, shade.color);
     };
 }

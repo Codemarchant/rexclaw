@@ -33,6 +33,7 @@ import { SEASON_GAG_ACTIONS, installSeasonGags } from "./roam_gags_seasons";
 import { REXCLAW_GAG_ACTIONS, installRexclawGags } from "./roam_gags_rexclaw";
 import { GAME_GAG_ACTIONS, installGameGags } from "./roam_gags_games";
 import { SPLAT_GAG_ACTIONS, installSplatGags } from "./roam_gags_splat";
+import { CHRISTMAS_GAG_ACTIONS, installChristmasGags } from "./roam_gags_christmas";
 import { lateNight, toNewYearS } from "./roam_seasons";
 import { RoamEars } from "./roam_ears";
 import { toySfx } from "./toys/sfx";
@@ -1653,6 +1654,7 @@ const ACTIONS = [
     ...REXCLAW_GAG_ACTIONS,
     ...GAME_GAG_ACTIONS,
     ...SPLAT_GAG_ACTIONS,
+    ...CHRISTMAS_GAG_ACTIONS,
 ];
 installGags(RoamDirector.prototype);
 installMoreGags(RoamDirector.prototype);
@@ -1660,3 +1662,4 @@ installSeasonGags(RoamDirector.prototype);
 installRexclawGags(RoamDirector.prototype);
 installGameGags(RoamDirector.prototype);
 installSplatGags(RoamDirector.prototype);
+installChristmasGags(RoamDirector.prototype);
