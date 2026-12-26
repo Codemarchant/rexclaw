@@ -492,10 +492,23 @@ def user_avatar(con, config=None):
     the renderer's avatar payload with vrm_url set to the chosen outfit —
     or None when none is set (or it has since been deleted)."""
     config = config or get_config(con)
-    payload = store.avatar_payload(con, config['user_avatar_id']) if config['user_avatar_id'] else None
+    return _dressed(con, config['user_avatar_id'], config['user_avatar_outfit'])
+
+
+def onscreen_avatar(con, config=None):
+    """The avatar the user is seen as beside their companion (Settings →
+    "On-screen avatar"), a payload like user_avatar's; the one of "Your
+    avatar" unless another was picked."""
+    config = config or get_config(con)
+    return (_dressed(con, config['onscreen_avatar_id'], config['onscreen_avatar_outfit'])
+            or user_avatar(con, config))
+
+
+def _dressed(con, avatar_id, outfit_name):
+    payload = store.avatar_payload(con, avatar_id) if avatar_id else None
     if not payload:
         return None
-    want = (config['user_avatar_outfit'] or '').strip().lower()
+    want = (outfit_name or '').strip().lower()
     outfit = next((o for o in payload.get('outfits') or [] if want and o['name'].lower() == want), None)
     if outfit:
         payload = {**payload, 'vrm_url': outfit['vrm_url']}

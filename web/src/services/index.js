@@ -33,5 +33,7 @@ services.voice_companion = voice;
 services.text_companion = text;
 
 services.motion_director.start().catch(() => {});
+// The on-screen avatar's mouth, while no camera has it: the call's microphone.
+avatarRenderer.setOnscreenMic(() => ({ node: voice.micProcessor ? voice.micSource : null, muted: voice.state.muted }));
 
 export { avatarRenderer, lipsync, notification };

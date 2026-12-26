@@ -14,6 +14,9 @@ each project.
   hecomi's [uLipSync](https://github.com/hecomi/uLipSync)): the lip sync's
   vowel detection, with the voice profile from
   **[AIRI](https://github.com/moeru-ai/airi)** (MIT).
+- **[likeness](https://github.com/raincrash/likeness)** (MIT, Sricharan
+  Chiruvolu): how a tracked face becomes an avatar's mouth and gaze, for you
+  on screen.
 - **[Iki](https://github.com/zeikar/iki)** (MIT, Zeikar): plays the rigged
   2D avatars. Their *Lively* idle plays two motion recordings from
   **[AIRI](https://github.com/moeru-ai/airi)** (MIT, Neko Ayaka).

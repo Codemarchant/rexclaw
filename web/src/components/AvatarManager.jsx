@@ -829,6 +829,7 @@ function AvatarEditor({ editing, setEditing, busy, save, cancel, dirty }) {
         const host = document.createElement("div");
         host.style.cssText = "position:fixed;left:-10000px;top:0;width:512px;height:512px;";
         document.body.appendChild(host);
+        const showYou = avatarRenderer.hideOnscreenAvatar();
         try {
             const vrmUrl = `/avatars/${pack_key}/${filename}`;
             avatarRenderer.mount(host);
@@ -849,6 +850,7 @@ function AvatarEditor({ editing, setEditing, busy, save, cancel, dirty }) {
             });
         } finally {
             if (fullBody) avatarRenderer.setFullBodyMode?.(false);
+            showYou();
             avatarRenderer.unmount(host);
             host.remove();
         }

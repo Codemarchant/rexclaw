@@ -15,6 +15,7 @@ import AvatarCanvas from "./AvatarCanvas.jsx";
 import Transcript from "./Transcript.jsx";
 import StagePanel from "./StagePanel.jsx";
 import NeuralMotionSection from "./NeuralMotionSection.jsx";
+import OnscreenAvatarSection from "./OnscreenAvatarSection.jsx";
 import { playsInOutfit } from "../lib/rig_gestures";
 import { neuralMotion } from "../services/neural_motion/neural_motion_service";
 import KaraokeOverlay from "./KaraokeOverlay.jsx";
@@ -262,6 +263,7 @@ export default function VoiceView({ active = true }) {
             const data = await rpc("/api/voice/agents", {});
             setAgents(data.agents || []);
             avatarRenderer.setSelfAvatar?.(data.user_avatar || null);
+            avatarRenderer.setOnscreenAvatar(data.onscreen_avatar);
         } catch (e) {
             console.error("[voice] could not refresh agents", e);
         }
@@ -295,6 +297,7 @@ export default function VoiceView({ active = true }) {
                 const list = data.agents || [];
                 setAgents(list);
                 avatarRenderer.setSelfAvatar?.(data.user_avatar || null);
+                avatarRenderer.setOnscreenAvatar(data.onscreen_avatar);
                 // Resolution: previous user pick → first in the list.
                 const candidates = [voice.preferredAgentId, list[0]?.id];
                 for (const id of candidates) {
@@ -474,7 +477,8 @@ export default function VoiceView({ active = true }) {
     }, []);
 
     /** Point walk-mode input at character `idx` (0 = the main avatar,
-     *  1… = call peers in join order) and toast who's being controlled. */
+     *  1… = call peers in join order, then you, while you stand in the
+     *  scene) and toast who's being controlled. */
     const selectWalkActor = useCallback((idx) => {
         let ok;
         let name;
@@ -482,10 +486,11 @@ export default function VoiceView({ active = true }) {
             ok = avatarRenderer.setMoveActor?.("base");
             name = voice.state.agentName || _t("Main avatar");
         } else {
-            const peer = (voice.state.peers || [])[idx - 1];
-            if (!peer) return;  // no such participant — ignore the key
-            ok = avatarRenderer.setMoveActor?.(peer.connId);
-            name = peer.agentName || _t("Companion");
+            const peers = voice.state.peers || [];
+            const peer = peers[idx - 1];
+            if (!peer && idx !== peers.length + 1) return;  // no such participant — ignore the key
+            ok = avatarRenderer.setMoveActor?.(peer ? peer.connId : "onscreen");
+            name = peer ? peer.agentName || _t("Companion") : _t("You");
         }
         if (ok) {
             notification.add(_t("Walk control: %s", name), { type: "info" });
@@ -502,8 +507,7 @@ export default function VoiceView({ active = true }) {
         if (typing && down) return;
         // Number keys select WHICH character the movement keys drive:
         // 1 = the main avatar, 2… = the agents added to the call, in join
-        // order. Only meaningful in a group call — solo calls have nothing
-        // else to steer.
+        // order, and then your own avatar in the scene (You on screen).
         if (/^Digit[1-9]$/.test(ev.code) && !ev.ctrlKey && !ev.altKey && !ev.metaKey) {
             if (!down) return;
             ev.preventDefault();
@@ -1895,6 +1899,7 @@ export default function VoiceView({ active = true }) {
                 {!ui.immersive && showSettings && (
                     <div className="o_voice_full_settings">
                         <NeuralMotionSection agentId={selectedAgentId} />
+                        <OnscreenAvatarSection />
                         <div className="o_voice_full_settings_section">
                             <strong>{_t("Look")}</strong>
                             <div className="o_voice_full_settings_row">

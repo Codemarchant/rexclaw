@@ -8,6 +8,7 @@ import { useReactive } from "../lib/reactive";
 import { useUnsavedGuard } from "../lib/unsaved_guard";
 import { services } from "../services/index";
 import { openTranscriptWindow, openViewControlsWindow } from "../services/controls_link";
+import { saveOnscreenPrefs } from "../lib/onscreen_prefs";
 import { UnsavedBar } from "./UnsavedUI.jsx";
 import HotkeysSettings from "./HotkeysSettings.jsx";
 import ModelsDialog from "./ModelsDialog.jsx";
@@ -403,6 +404,8 @@ export default function SettingsView({ active }) {
             delete payload.voice_catalog;
             delete payload.spend_today_usd;
             delete payload.spend_lifetime_usd;
+            // You on screen saves its own (OnscreenAvatarSection); ours may be old.
+            delete payload.face_tracking_host;
             payload.hotkeys_json = JSON.stringify(hotkeys);
             if (apiKeyDraft?.trim()) payload.xai_api_key = apiKeyDraft.trim();
             else if (apiKeyDraft === null) payload.xai_api_key = null;
@@ -430,6 +433,9 @@ export default function SettingsView({ active }) {
             if (decisionKeyDraft?.trim()) payload.decision_api_key = decisionKeyDraft.trim();
             else if (decisionKeyDraft === null) payload.decision_api_key = null;
             await rpc("/api/config/set", payload);
+            // Every window showing you asks which avatar it is when this changes.
+            saveOnscreenPrefs({ picked: [config.onscreen_avatar_id, config.onscreen_avatar_outfit,
+                config.user_avatar_id, config.user_avatar_outfit].join("|") });
             setApiKeyDraft("");
             setAuthDraft("");
             setVeniceKeyDraft("");
@@ -489,6 +495,35 @@ export default function SettingsView({ active }) {
     if (!config) {
         return <div className="rx_settings"><div className="rx_settings_inner">{_t("Loading…")}</div></div>;
     }
+
+    /** An avatar and one of its outfits, kept in two config fields. */
+    const avatarPick = (idField, outfitField, noneLabel) => {
+        const chosen = avatarOptions.find((a) => Number(a.id) === Number(config[idField]));
+        return (
+            <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                {chosen?.portrait_url && (
+                    <img src={chosen.portrait_url} alt=""
+                         style={{ width: "3.5rem", height: "3.5rem", objectFit: "cover", borderRadius: "0.4rem" }} />
+                )}
+                <select value={config[idField] || ""} style={{ width: "auto" }}
+                        onChange={(ev) => {
+                            setField(idField, ev.target.value ? Number(ev.target.value) : null);
+                            setField(outfitField, "");
+                        }}>
+                    <option value="">{noneLabel}</option>
+                    {avatarOptions.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                </select>
+                {chosen?.outfit_names?.length > 0 && (
+                    <select value={config[outfitField] || ""} style={{ width: "auto" }}
+                            title={_t("Outfit")}
+                            onChange={(ev) => setField(outfitField, ev.target.value)}>
+                        <option value="">{_t("Main outfit")}</option>
+                        {chosen.outfit_names.map((n) => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                )}
+            </div>
+        );
+    };
 
     return (
         <div className="rx_settings">
@@ -578,33 +613,14 @@ export default function SettingsView({ active }) {
                             {_t("An avatar that plays you in Manga Diary pages: it stands beside your companion in the photoshoot, and its portrait is your likeness in panels drawn by the image generator.")}
                             {" "}{_t("It is also the body you walk scenes in with the call's movement mode \"Walk as me\".")}
                         </p>
-                        {(() => {
-                            const chosen = avatarOptions.find((a) => Number(a.id) === Number(config.user_avatar_id));
-                            return (
-                                <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-                                    {chosen?.portrait_url && (
-                                        <img src={chosen.portrait_url} alt=""
-                                             style={{ width: "3.5rem", height: "3.5rem", objectFit: "cover", borderRadius: "0.4rem" }} />
-                                    )}
-                                    <select value={config.user_avatar_id || ""} style={{ width: "auto" }}
-                                            onChange={(ev) => {
-                                                setField("user_avatar_id", ev.target.value ? Number(ev.target.value) : null);
-                                                setField("user_avatar_outfit", "");
-                                            }}>
-                                        <option value="">{_t("None: you stay off-panel")}</option>
-                                        {avatarOptions.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                                    </select>
-                                    {chosen?.outfit_names?.length > 0 && (
-                                        <select value={config.user_avatar_outfit || ""} style={{ width: "auto" }}
-                                                title={_t("Outfit")}
-                                                onChange={(ev) => setField("user_avatar_outfit", ev.target.value)}>
-                                            <option value="">{_t("Main outfit")}</option>
-                                            {chosen.outfit_names.map((n) => <option key={n} value={n}>{n}</option>)}
-                                        </select>
-                                    )}
-                                </div>
-                            );
-                        })()}
+                        {avatarPick("user_avatar_id", "user_avatar_outfit", _t("None: you stay off-panel"))}
+                    </div>
+                    <div style={{ marginTop: "0.75rem" }}>
+                        <label>{_t("On-screen avatar")}</label>
+                        <p className="text-muted small" style={{ margin: "0 0 0.4rem" }}>
+                            {_t("Who you are on screen with your companion, sitting on their head or standing in the scene with them, and moving with your face. Switch it on in the Voice view's settings, under You on screen.")}
+                        </p>
+                        {avatarPick("onscreen_avatar_id", "onscreen_avatar_outfit", _t("Same as Your avatar"))}
                     </div>
                     <div className="rx_row">
                         <div>

@@ -172,6 +172,12 @@ CREATE TABLE IF NOT EXISTS config (
     -- Imagine-drawn two-shots. NULL = the user stays off-panel.
     user_avatar_id INTEGER,
     user_avatar_outfit TEXT NOT NULL DEFAULT '',
+    -- The user on screen beside the companion, moved by their own face
+    -- (web/src/services/onscreen_avatar.js): NULL = the avatar above. And
+    -- the address of the iPad/iPhone that reads it (face_tracking.py).
+    onscreen_avatar_id INTEGER,
+    onscreen_avatar_outfit TEXT NOT NULL DEFAULT '',
+    face_tracking_host TEXT NOT NULL DEFAULT '',
     summary_threshold_tokens INTEGER NOT NULL DEFAULT 64000,
     summary_threshold_tokens_text INTEGER NOT NULL DEFAULT 1000000,
     summary_keep_recent_messages INTEGER NOT NULL DEFAULT 2,
@@ -1874,6 +1880,10 @@ MIGRATIONS = (
     "ALTER TABLE avatars ADD COLUMN rig_gestures TEXT",
     "ALTER TABLE avatars ADD COLUMN rig_gesture_descriptions TEXT",
     "ALTER TABLE avatars ADD COLUMN motion_idle_path TEXT",
+    # The on-screen avatar and its face tracking (face_tracking.py).
+    "ALTER TABLE config ADD COLUMN onscreen_avatar_id INTEGER",
+    "ALTER TABLE config ADD COLUMN onscreen_avatar_outfit TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE config ADD COLUMN face_tracking_host TEXT NOT NULL DEFAULT ''",
 )
 
 

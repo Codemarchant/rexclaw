@@ -41,6 +41,17 @@ Opt-in per companion: a score they nudge as the relationship warms or cools, wit
 **Living 3D avatars**  
 VRM characters with lip-sync from the live audio, idle breathing, blinking and eye contact, plus emotions, gestures and outfit changes the model triggers itself. Orbit, move and zoom freely; hair and clothes react to your cursor. Prefer 2D? Any look can be a PNG that talks and blinks, uploaded or generated in the avatar editor.
 
+**You on screen**  
+Basic VTubing: your own avatar sits on your companion's head, or stands in the scene with them, and moves with your head and face. Use any avatar, 3D, rigged 2D or a PNG. The tracking comes from the VTube Studio app on an iPhone or iPad; you don't need it on the PC, or a Live2D model.
+1. Pick the avatar in **Settings → On-screen avatar**.
+2. On the iPad, open VTube Studio, let it use the camera and calibrate. In its settings, first tab, at the bottom, turn on **3rd Party PC Clients** and press **Show IP list**.
+3. In the Voice view's settings, under **You on screen**, switch on **Show me as my avatar** and type that address. Both devices have to be on the same network, and Windows may ask to allow Rexclaw through its firewall.
+4. Look at the screen with a calm face and press **Recentre**.
+
+Standing **in the scene**, it moves like a companion in a group call: drag it with Ctrl or Shift held, right-drag to turn it, scroll while dragging to resize it, or walk it in walk mode after pressing its number (2 with one companion).
+
+Your mouth follows the camera. In a call it follows your microphone whenever the camera loses you. VTube Studio is free to try; check its licence if your streams earn money.
+
 **Look**  
 Lighting presets from golden hour to stage spotlight, effects, and ambience (rain, snow, cherry petals, fireflies) that can follow their mood. **Art styles** repaint the live scene as oil, watercolour, manga ink, risograph or pixel art.
 

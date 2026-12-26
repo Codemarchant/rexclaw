@@ -950,4 +950,6 @@ def list_agents(payload: dict = Body(default={}), con=Depends(db_con)):
     # Settings → "Your avatar", for walking a scene as yourself (first
     # person / VR "Walk as me"); None when unset.
     from .. import manga
-    return {"default_agent_id": default_id, "agents": out, "user_avatar": manga.user_avatar(con, config)}
+    return {"default_agent_id": default_id, "agents": out, "user_avatar": manga.user_avatar(con, config),
+            # The user beside their companion (web services/onscreen_avatar.js).
+            "onscreen_avatar": manga.onscreen_avatar(con, config)}

@@ -183,6 +183,14 @@ class PngPuppet extends VRM {
         return this.expressionManager.getValue(name) || 0;
     }
 
+    /** The top of the figure, for something to sit on: where, and which way
+     *  is up there. In the scene, as last drawn. */
+    headTop(position, quaternion) {
+        this.card.updateWorldMatrix(true, false);
+        this.card.localToWorld(position.set(0, CARD_HEIGHT, 0));
+        this.card.getWorldQuaternion(quaternion);
+    }
+
     _apply2D(delta) {
         // Frame: eyes from blink, mouth from the visemes.
         const blink = Math.max(this._value("blink"),

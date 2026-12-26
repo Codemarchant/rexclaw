@@ -19,7 +19,7 @@ from fastapi import APIRouter, Body, Depends, File, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from starlette.background import BackgroundTask
 
-from .. import avatar_packs, coach, decision_local, heartbeat, idle_events, jev, local_gen, local_mcp, local_tools, look_tools, lore_tools, memory_tools, memory_vectors, minecraft_tools, openclaw_tools, portraits, reply_filter, seeds, store, text_to_vrma, tool_cooldowns, transfer, venice_gen, xai_client, xai_oauth
+from .. import avatar_packs, coach, decision_local, face_tracking, heartbeat, idle_events, jev, local_gen, local_mcp, local_tools, look_tools, lore_tools, memory_tools, memory_vectors, minecraft_tools, openclaw_tools, portraits, reply_filter, seeds, store, text_to_vrma, tool_cooldowns, transfer, venice_gen, xai_client, xai_oauth
 from ..db import ASSETS_DIR, FILES_DIR, get_config, shipped_column_defaults, utcnow
 from ..pipeline import engines as pipeline_engines, setups as voice_setups, smart_turn
 from ..wake_models import WAKE_MODELS
@@ -66,6 +66,7 @@ _CONFIG_FIELDS = (
     "gesture_gen_speed", "gesture_gen_model",
     "default_agent_id", "user_display_name", "include_user_name_in_prompt",
     "user_avatar_id", "user_avatar_outfit",
+    "onscreen_avatar_id", "onscreen_avatar_outfit", "face_tracking_host",
     "summary_threshold_tokens", "summary_threshold_tokens_text",
     "summary_keep_recent_messages",
     "replay_rollup_enabled", "replay_rollup_keep_recent",
@@ -289,6 +290,8 @@ def config_set(payload: dict = Body(default={}), con=Depends(db_con)):
     con.commit()
     if "games_neuro_port" in updates:
         games_routes.apply_listener(updates["games_neuro_port"])
+    if "face_tracking_host" in updates:
+        face_tracking.link.set_host(updates["face_tracking_host"])
     if any(k in updates for k in ("decision_provider", "decision_local_device", "decision_local_model")):
         # The local model is loaded only while it is the chosen one.
         decision_local.apply(get_config(con))

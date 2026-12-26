@@ -151,7 +151,21 @@
             }
 
             input[type="checkbox"] { margin: 0; }
+            input[type="range"] { flex: 1; min-width: 0; }
+
+            .rx_onscreen_host {
+                flex: 1;
+                min-width: 0;
+                background: rgba(255, 255, 255, 0.1);
+                color: white;
+                border: 1px solid rgba(255, 255, 255, 0.2);
+                border-radius: 0.4rem;
+                padding: 0.25rem 0.5rem;
+                font-size: 0.8rem;
+            }
+            button { margin-left: auto; }
         }
+        .rx_onscreen_status { margin: 0.35rem 0 0.5rem; color: rgba(255, 255, 255, 0.75) !important; }
 
         // Neural motion's body parts: several checkboxes per row.
         .rx_nm_parts {

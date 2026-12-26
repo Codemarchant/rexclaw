@@ -13,6 +13,8 @@
 - **[wLipSync](https://github.com/mrxz/wlipsync)**（MIT、Noeri Huisman、hecomi の
   [uLipSync](https://github.com/hecomi/uLipSync) の移植）：リップシンクの母音検出。
   音声プロファイルは **[AIRI](https://github.com/moeru-ai/airi)**（MIT）のもの。
+- **[likeness](https://github.com/raincrash/likeness)**（MIT、Sricharan
+  Chiruvolu）：トラッキングした顔をアバターの口と視線に変える計算（画面に出るあなた）。
 - **[Iki](https://github.com/zeikar/iki)**（MIT、Zeikar）：リグ付き 2D アバターの再生。
   待機モーション「いきいき」は **[AIRI](https://github.com/moeru-ai/airi)**
   （MIT、Neko Ayaka）のモーション録画 2 本を再生します。

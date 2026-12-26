@@ -284,8 +284,10 @@ html.rx_mascot_mode {
         margin-top: 0.5rem;
 
         label { margin: 0; min-width: 4.5rem; }
-        select { flex: 1; min-width: 0; }
+        select, .rx_onscreen_host { flex: 1; min-width: 0; }
+        button { margin-left: auto; }
     }
+    .rx_onscreen_status { margin-top: 0.4rem; }
     .rx_nm_parts {
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(8rem, 1fr));

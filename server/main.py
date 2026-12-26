@@ -12,12 +12,13 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import call_music, decision_local, heartbeat, memory_vectors, parent_watch, plugins, venice_gen
+from . import call_music, decision_local, face_tracking, heartbeat, memory_vectors, parent_watch, plugins, venice_gen
 from .avatar_packs import USER_ASSETS_DIR, USER_PACKS_DIR, scan_packs
 from .db import ASSETS_DIR, FILES_DIR, connect, get_config, init_db
 from .errors import UserError
-from .routes import (audio, avatars, chat_sim, extensions, games, heartbeats, live_chat, manga, minecraft, misc,
-                     music, neural_motion, pipeline, songs, sound_effects, text, voice, voicelab)
+from .routes import (audio, avatars, chat_sim, extensions, face_tracking as face_tracking_routes, games,
+                     heartbeats, live_chat, manga, minecraft, misc, music, neural_motion, pipeline, songs,
+                     sound_effects, text, voice, voicelab)
 from .lore_seeds import seed_lore_if_empty
 from .seeds import migrate_default_outfit_sections, seed_if_empty
 
@@ -84,6 +85,9 @@ def startup():
         # The local decision model, when it is the chosen one: loads in
         # its own process, nothing waits for it.
         decision_local.apply(config)
+        # Where the on-screen avatar's face tracking comes from; nothing is
+        # sent until a page asks for it.
+        face_tracking.link.set_host(config['face_tracking_host'])
     finally:
         con.close()
     # The Neuro API's own port, when switched on in the Games tab.
@@ -136,6 +140,7 @@ app.include_router(voicelab.router)
 app.include_router(manga.router)
 app.include_router(extensions.router)
 app.include_router(neural_motion.router)
+app.include_router(face_tracking_routes.router)
 # Extensions (data/plugins/ and listed folders) add their routes, pages and
 # tools here: after the app's own routes, before the SPA catch-all below.
 plugins.load_all(app)

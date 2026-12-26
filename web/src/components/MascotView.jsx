@@ -234,6 +234,7 @@ export default function MascotView() {
                 const data = await rpc("/api/voice/agents", {});
                 const list = data.agents || [];
                 setAgents(list);
+                avatarRenderer.setOnscreenAvatar(data.onscreen_avatar);
                 // Same resolution as VoiceView: previous pick → first.
                 const candidates = [voice.preferredAgentId, list[0]?.id];
                 for (const id of candidates) {

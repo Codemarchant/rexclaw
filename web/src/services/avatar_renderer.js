@@ -52,6 +52,7 @@ import { ToolProps } from "./tool_props";
 import { PortalStage, backgroundKey } from "./background_portal";
 import { RoomNavMesh } from "./room_navmesh";
 import { FaceViewer } from "./face_viewer";
+import { OnscreenAvatar } from "./onscreen_avatar";
 import { applyEyelids, restoreSpringRest, startVrmExtras, takeSpringRest } from "./vrm_extras";
 import { isMotionFile } from "./motion_file";
 import { isIkiLook, isRigMotion, loadIkiLook, rigGestureUrl, rigMotionNames } from "./iki_puppet";
@@ -992,6 +993,8 @@ class AvatarRenderer {
         this._selfPayload = null;         // its avatar payload (setSelfAvatar)
         this._self = null;                // the actor, while one is wanted
         this._fp = null;                  // first-person look: { x, z, yaw, pitch }
+        // You on screen beside them, moved by your own face.
+        this._onscreen = new OnscreenAvatar(this);
         // Companions turn head and shoulders to you when you're close
         // (face_viewer.js) — the Movement panel's switch / the VR panel's.
         this._faceViewerOn = false;
@@ -3018,13 +3021,18 @@ class AvatarRenderer {
             console.log("[voice] your avatar loaded:", vrmUrl);
             return;
         }
+        if (peer === this._onscreen.actor) {
+            this._onscreen.loaded(peer);
+            console.log("[voice] on-screen avatar loaded:", vrmUrl);
+            return;
+        }
         this._layoutCallAvatars();
         console.log(`[voice] peer avatar loaded (${peer.id}):`, vrmUrl);
     }
 
     /** Still wanted: a call peer still in the call, or your own avatar. */
     _actorLive(actor) {
-        return actor === this._self || this._peers.get(actor.id) === actor;
+        return actor === this._self || actor === this._onscreen.actor || this._peers.get(actor.id) === actor;
     }
 
     _disposePeerModel(peer) {
@@ -3357,7 +3365,8 @@ class AvatarRenderer {
     }
 
     // ------------------------------------------------------------------
-    // Ctrl / Shift (Cmd on a Mac) + drag (group calls): grab a character and
+    // Ctrl / Shift (Cmd on a Mac) + drag (group calls, or with you in the
+    // scene: onscreen_avatar.js): grab a character and
     // put them anywhere, or turn them with the right button; the wheel,
     // while held, resizes them
     // ------------------------------------------------------------------
@@ -3389,7 +3398,7 @@ class AvatarRenderer {
         canvas.addEventListener("pointerdown", (ev) => {
             eatMenu = false;
             if (!(ev.ctrlKey || ev.metaKey || ev.shiftKey) || (ev.button !== 0 && ev.button !== 2)
-                || !this._peers.size || this._xrActive) return;
+                || !(this._peers.size || this._onscreen.beside) || this._xrActive) return;
             const hit = this._actorAt(ev);
             if (!hit) return;
             swallow(ev);
@@ -3462,8 +3471,8 @@ class AvatarRenderer {
     _actorAt(ev) {
         const ray = this._pointerRay(ev);
         let best = null;
-        for (const actor of [this, ...this._peers.values()]) {
-            if (!actor.vrm) continue;
+        for (const actor of [this, ...this._peers.values(), this._onscreen.beside]) {
+            if (!actor?.vrm) continue;
             const hit = ray.intersectObject(actor.vrm.scene, true)[0];
             if (hit && (!best || hit.distance < best.distance)) best = { actor, point: hit.point, distance: hit.distance };
         }
@@ -3525,6 +3534,23 @@ class AvatarRenderer {
     setSelfAvatar(payload) {
         this._selfPayload = payload?.vrm_url ? payload : null;
         this._syncSelf();
+    }
+
+    /** You on screen beside them (onscreen_avatar.js): the avatar's payload
+     *  (the server's onscreen_avatar), or null. Shown while its own switch
+     *  is on (lib/onscreen_prefs.js). */
+    setOnscreenAvatar(payload) {
+        this._onscreen.setPayload(payload);
+    }
+
+    /** Leave you out of the picture until the function returned is called. */
+    hideOnscreenAvatar() {
+        return this._onscreen.hide();
+    }
+
+    /** The call's microphone for its mouth: () → { node, muted }. */
+    setOnscreenMic(get) {
+        this._onscreen.setMicSource(get);
     }
 
     _fpActive() {
@@ -3816,20 +3842,27 @@ class AvatarRenderer {
         return { x: p.x, y: p.y, z: p.z };
     }
 
-    /** The actor manual walk input currently steers: the base avatar or a
-     *  live peer. Number keys in walk mode switch the selection
+    /** The actor manual walk input currently steers: the base avatar, a
+     *  live peer or you in the scene ("onscreen"). Number keys in walk mode switch the selection
      *  (setMoveActor). Falls back to the base avatar if the selected peer
      *  left the call. */
     _moveActor() {
         if (this._moveActorId && this._moveActorId !== "base") {
-            const peer = this._peers.get(this._moveActorId);
-            if (peer?.vrm) return peer;
+            const other = this._otherActor(this._moveActorId);
+            if (other) return other;
             this._moveActorId = "base";
         }
         return this;
     }
 
-    /** Select which character walk input drives: "base" or a peer id.
+    /** A character in the scene besides the base avatar, by its id. */
+    _otherActor(id) {
+        const actor = id === "onscreen" ? this._onscreen.beside : this._peers.get(id);
+        return actor?.vrm ? actor : null;
+    }
+
+    /** Select which character walk input drives: "base", a peer id or
+     *  "onscreen" (you, while you stand in the scene).
      *  Releases the previous actor (its walk animation settles to idle)
      *  and re-anchors the follow camera on the new one. Returns true when
      *  the selection is valid. */
@@ -3840,10 +3873,9 @@ class AvatarRenderer {
             this._moveActorId = "base";
             next = this;
         } else {
-            const peer = this._peers.get(actorId);
-            if (!peer?.vrm) return false;
+            next = this._otherActor(actorId);
+            if (!next) return false;
             this._moveActorId = actorId;
-            next = peer;
         }
         if (current !== next) {
             this._moveTarget = null;
@@ -3954,6 +3986,8 @@ class AvatarRenderer {
         for (const peer of this._peers.values()) {
             if (peer._moving) this._stopWalkAnim(peer);
         }
+        const you = this._onscreen.actor;
+        if (you?._moving) this._stopWalkAnim(you);
     }
 
     /** Lazily build the looping walk action for an actor's CURRENT vrm. The
@@ -5629,9 +5663,19 @@ class AvatarRenderer {
      *
      *  The Look → Art style paints the shot as it paints the screen (with
      *  the backdrop only when it is asked for); `art: false` takes the
-     *  plain render instead — for likeness references and portraits. */
-    async captureSnapshot({ maxSize = 1024, includeBackground = false, art = true } = {}) {
+     *  plain render instead — for likeness references and portraits, which
+     *  leave you on screen (onscreen_avatar.js) out as well. */
+    async captureSnapshot({ art = true, ...options } = {}) {
         if (!this.renderer || !this.scene || !this.camera) return null;
+        const show = art ? null : this.hideOnscreenAvatar();
+        try {
+            return await this._takeSnapshot({ art, ...options });
+        } finally {
+            show?.();
+        }
+    }
+
+    async _takeSnapshot({ maxSize = 1024, includeBackground = false, art }) {
         const draw = () => this._draw({ art, backdrop: includeBackground });
         draw();
         const src = this.renderer.domElement;
@@ -6232,7 +6276,8 @@ class AvatarRenderer {
     }
 
     /** The eyes' size (1: as made): their bones scaled, so eyes skinned to
-     *  them bulge (a cartoon double take). No eye bones, no change. */
+     *  them bulge (a cartoon double take). No eye bones, no change. A model
+     *  made in centimetres has its eye bones at 100, not 1. */
     roamEyeScale(k) {
         for (const name of ["leftEye", "rightEye"]) {
             const bone = this.vrm?.humanoid?.getRawBoneNode?.(name);
@@ -6353,7 +6398,8 @@ class AvatarRenderer {
         const headY = lift(this, capturedHeadY);
         // Sensible fallbacks if the VRM hasn't loaded yet or the bounding
         // box capture failed — keeps the pre-load camera roughly framed.
-        const capturedTopY = this._meshTopY ?? (capturedHeadY + 0.20);
+        const capturedTopY = (this._meshTopY ?? (capturedHeadY + 0.20))
+            + (this._closeUp ? 0 : this._onscreen.headroom);     // you, on their head
         const capturedBottomY = this._meshBottomY ?? 0;
         const baseTopY = lift(this, capturedTopY);   // the face shot's: the base alone
         let meshTopY = baseTopY;                      // the full shot's: everyone in it
@@ -6383,10 +6429,11 @@ class AvatarRenderer {
             // negative x reads as "left of centre" exactly as typed. Widen
             // symmetrically until both characters fit.
             const xs = [ax, comboPartnerVrm.scene.position.x];
+            if (this._onscreen.beside) xs.push(this._onscreen.beside.vrm.scene.position.x);
             az = Math.max(az, comboPartnerVrm.scene.position.z);
             ax = 0;
             halfWidth = Math.max(...xs.map(Math.abs)) + CALL_FRAME_SIDE_MARGIN;
-        } else if (this._peers.size) {
+        } else if (this._peers.size || this._onscreen.beside) {
             // Each character's side margin and height (the base's captured
             // stature — peers aren't measured) go with their own size.
             const lefts = [ax - CALL_FRAME_SIDE_MARGIN * baseScale];
@@ -6404,6 +6451,7 @@ class AvatarRenderer {
                 if (peer.vrm) add(peer, peer.vrm.scene);
             }
             if (comboPartnerVrm) add(this._comboPartner, comboPartnerVrm.scene);
+            if (this._onscreen.beside) add(this._onscreen.beside, this._onscreen.beside.vrm.scene);
             const minX = Math.min(...lefts);
             const maxX = Math.max(...rights);
             ax = (minX + maxX) / 2;
@@ -7805,6 +7853,8 @@ class AvatarRenderer {
             takeSpringRest(self._vrmExtras);
             try { self.vrm.update(delta); } catch (e) { /* non-fatal */ }
         }
+        // You beside them: after them all, sitting on a posed head.
+        this._onscreen.update(delta);
         if (!this._xrActive && this._fpActive() && !this._stageCam) {
             // Walking as yourself: the camera is your eyes.
             this._updateFirstPersonCamera();

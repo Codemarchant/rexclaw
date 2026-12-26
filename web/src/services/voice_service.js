@@ -92,6 +92,7 @@ class VoiceCallService {
         this._sampleRate = 24000;
         this.micStream = null;
         this.micProcessor = null;
+        this.micSource = null;         // the mic as a node, while micProcessor is up
         this._micWorkletReady = false;
         this._micStartPromise = null;
 
@@ -326,7 +327,7 @@ class VoiceCallService {
         }
         try {
             const ctx = this.ensureAudioContext();
-            const source = ctx.createMediaStreamSource(this.micStream);
+            const source = (this.micSource = ctx.createMediaStreamSource(this.micStream));
             if (!this._micWorkletReady) {
                 if (this.primary._sessionEnded) {
                     for (const track of this.micStream.getTracks()) {

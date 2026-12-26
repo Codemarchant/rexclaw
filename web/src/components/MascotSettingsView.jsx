@@ -10,6 +10,7 @@ import { VIEW_CONTROLS_CHANNEL, openTranscriptWindow } from "../services/control
 import MascotSongsTab from "./MascotSongsTab.jsx";
 import MascotToysTab from "./MascotToysTab.jsx";
 import NeuralMotionSection from "./NeuralMotionSection.jsx";
+import OnscreenAvatarSection from "./OnscreenAvatarSection.jsx";
 import SharePanel from "./SharePanel.jsx";
 import { remoteShareActions, useCameraPreview } from "./MascotShareView.jsx";
 
@@ -458,6 +459,10 @@ export default function MascotSettingsView({ surface = "mascot" }) {
                             </div>
                         </section>
                     )}
+
+                    <section>
+                        <OnscreenAvatarSection />
+                    </section>
 
                     <section>
                         <h3><i className="fa fa-sliders" /> {_t("Behavior")}</h3>

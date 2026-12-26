@@ -510,6 +510,10 @@ export class FaceMotion {
         this.hearing = false;             // the user holds the floor
         this.nextNodAt = 0;               // a listener's next nod (performance s)
         this.rig = null;
+        /** A tracked face in place of the director's (onscreen_avatar.js),
+         *  set anew each frame: { channels, shapes } as weights, the shapes
+         *  the model's own. */
+        this.tracked = null;
         // Read by the renderer each frame.
         this.blink = 1;                   // how far a blink may close the lids
         this.wink = null;                 // { blinkLeft | blinkRight: weight }
@@ -918,6 +922,12 @@ export class FaceMotion {
             if (it.wink && e > 0) (wink ||= {})[it.wink] = Math.min(1, e);
             return true;
         });
+        for (const [name, w] of Object.entries(this.tracked?.channels || {})) {
+            const got = w > 0.005 ? this._channel(rig, name, w) : null;
+            for (const [m, v] of Object.entries(got?.shapes || {})) morphs[m] = Math.max(morphs[m] || 0, v);
+            for (const [n, v] of Object.entries(got?.presets || {})) presets[n] = Math.max(presets[n] || 0, v);
+        }
+        Object.assign(morphs, this.tracked?.shapes);
         // One pair at a time: a peak's in place of the mood's under it.
         if (drawn) for (const m in morphs) if (m !== drawn && m.startsWith("eyes: ")) morphs[m] = 0;
         for (const [m, v] of Object.entries(this._microStep(now, rig))) {
@@ -1446,7 +1456,7 @@ export class FaceMotion {
             rig = this.rig = { vrm, morphs, exprs, parts: {}, split: false, down, driven: new Set(), bound, late: [] };
             if (exprs.size) console.log(`[face] rigged expressions: ${[...exprs].join(", ")}`);
         }
-        if (this.on && !rig.split && vrm) {
+        if ((this.on || this.tracked) && !rig.split && vrm) {
             rig.split = true;
             const t0 = performance.now();
             try {

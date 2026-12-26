@@ -3999,4 +3999,40 @@ export const JA = {
   "The viewers are just arriving…": "視聴者が集まってきています…",
   "The chat is written during a call with a companion whose idle events read it.":
     "チャットは、アイドルイベントでこのチャットを読むコンパニオンとの通話中に書き込まれます。",
+
+  // You on screen (OnscreenAvatarSection, Settings)
+  "You on screen": "画面に出るあなた",
+  "Show me as my avatar": "自分をアバターで表示",
+  "Your own avatar with your companion, moving with your head and face. An iPad or iPhone running the free VTube Studio app does the tracking.":
+    "コンパニオンと一緒に映るあなた自身のアバターです。頭と顔の動きに合わせて動きます。トラッキングには、無料のVTube Studioアプリを入れたiPadかiPhoneを使います。",
+  "Pick your avatar first: Settings, then On-screen avatar.": "先にアバターを選んでください：設定の「画面上のアバター」",
+  "Following your face": "顔を追跡中",
+  "Connected, but it can't see your face": "接続済みですが、顔が見えていません",
+  "Type the address VTube Studio shows on the iPad": "iPadのVTube Studioに表示されるアドレスを入力してください",
+  "That isn't an address. It looks like 192.168.1.20": "アドレスの形式ではありません。192.168.1.20 のような形です",
+  "No answer from the iPad yet. VTube Studio has to be open there, with \"3rd Party PC Clients\" on, on the same network":
+    "iPadからまだ応答がありません。同じネットワーク上のiPadでVTube Studioを開き、「3rd Party PC Clients」をオンにしてください",
+  "iPad address": "iPadのアドレス",
+  "In VTube Studio on the iPad: Settings, first tab, at the bottom. Turn on \"3rd Party PC Clients\", then \"Show IP list\".":
+    "iPadのVTube Studioで、設定の最初のタブの一番下にある「3rd Party PC Clients」をオンにし、「Show IP list」を押します。",
+  "Where": "位置",
+  "On their head": "頭の上",
+  "In the scene": "シーンの中",
+  "Drag it with Ctrl or Shift held to move it, right-drag to turn it, and scroll meanwhile to resize it. In walk mode, press the number after your companions' (2 with one companion) to walk it.":
+    "CtrlかShiftを押しながらドラッグで移動、右ドラッグで向きの変更、その間のスクロールで大きさの変更ができます。歩行モードでは、コンパニオンの次の番号（1人なら2）を押すと歩かせられます。",
+  "Automatic follows your mouth on camera, and your microphone in a call while the camera can't see you.":
+    "「自動」はカメラに映る口の動きに合わせます。カメラに映っていない間は、通話中のマイクの声に合わせます。",
+  "Camera only": "カメラのみ",
+  "Microphone only": "マイクのみ",
+  "Mirror me": "鏡のように左右反転",
+  "Lean to one side and it leans the same way on screen, as in a mirror.": "体を傾けると、鏡のように画面でも同じ側に傾きます。",
+  "Recentre": "正面を合わせる",
+  "Sit as you usually do, look at the screen with a calm face, and press. Do it again whenever the iPad moves.":
+    "いつもの姿勢で、落ち着いた表情で画面を見て押してください。iPadを動かしたら、もう一度押してください。",
+  "On-screen avatar": "画面上のアバター",
+  "MIT, Sricharan Chiruvolu. How a tracked face becomes an avatar's mouth and gaze, for you on screen.":
+    "MIT、Sricharan Chiruvolu。トラッキングした顔をアバターの口と視線に変える計算（画面に出るあなた）。",
+  "Same as Your avatar": "「あなたのアバター」と同じ",
+  "Who you are on screen with your companion, sitting on their head or standing in the scene with them, and moving with your face. Switch it on in the Voice view's settings, under You on screen.":
+    "コンパニオンと一緒に画面に映るあなたです。頭の上に座るか、同じシーンに立ち、あなたの顔に合わせて動きます。音声ビューの設定の「画面に出るあなた」でオンにします。",
 };

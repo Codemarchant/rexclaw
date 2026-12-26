@@ -32,7 +32,7 @@
  */
 import * as THREE from "three";
 import { VRM, VRMLookAt, VRMLookAtRangeMap } from "@pixiv/three-vrm";
-import { HairChainMotion, PhysicsMotion } from "@ikijs/engine";
+import { HairChainMotion, PhysicsMotion, landParts } from "@ikijs/engine";
 import { loadIkiModel } from "@ikijs/format";
 import { RigPlayer } from "./iki_player";
 import { isMotionFile, loadMotionFile } from "./motion_file";
@@ -167,6 +167,9 @@ const TAPS = {
     body: { decay: 0.3, to: { ParamAngleY: 6, ParamBodyAngleY: -3 }, aside: { ParamBodyAngleX: -4 } },
 };
 const CHIN_BELOW_EYES = 1.35;
+// The top of the head is looked for this far to either side of its middle
+// (eye distances): room for a parting, not for cat ears.
+const CROWN_WIDE = 0.45;
 
 // What a drawing does in place of a 3D clip that a flat card can't show: the
 // whole picture turns, as VTubers spin theirs. Keys are [seconds, degrees];
@@ -522,6 +525,55 @@ class IkiPuppet extends VRM {
             out.y1 = Math.max(out.y1, y);
         }
         return out;
+    }
+
+    /** The drawing the top of the head is on, found once with everything at
+     *  rest: the highest point over the middle of the eyes, not an ear or a
+     *  stray lock beside it, no higher than anything is drawn. { part, at
+     *  (its vertex), over (from there to the top), left, right (vertices
+     *  that tell how far it is tilted), angle (at rest) }. */
+    _findCrown() {
+        const { eyes, model } = this;
+        const parts = model.parts.filter((p) => {
+            const alpha = (p.color?.[3] ?? 1) * (p.transform.opacity ?? 1);
+            return alpha > 0.5 && !p.bindings?.some((b) => b.channel === "opacity");
+        });
+        let best = null;
+        for (const [id, points] of landParts(model, this.rest, parts.map((p) => p.id))) {
+            for (let i = 0; i < points.length; i += 2) {
+                const y = points[i + 1];
+                if (Math.abs(points[i]) < eyes.apart * CROWN_WIDE && y > eyes.y && y > (best?.y ?? -Infinity)) {
+                    best = { part: id, at: i, y, points };
+                }
+            }
+        }
+        if (!best) return { part: null, y: model.canvas.height / 2 };
+        const { points } = best;
+        let left = 0, right = 0;
+        for (let i = 0; i < points.length; i += 2) {
+            if (points[i] < points[left]) left = i;
+            if (points[i] > points[right]) right = i;
+        }
+        const drawn = this.player.getContentBounds?.();
+        const top = drawn ? Math.min(best.y, drawn.y + drawn.height / 2) : best.y;
+        return { ...best, points: null, over: top - best.y, left, right,
+            angle: Math.atan2(points[right + 1] - points[left + 1], points[right] - points[left]) };
+    }
+
+    /** As PngPuppet's: the drawn head moves apart from the skeleton's. */
+    headTop(position, quaternion) {
+        const crown = (this._crown ||= this._findCrown());
+        let x = 0, y = crown.y, tilt = 0;
+        if (crown.part) {
+            const p = landParts(this.model, this.pose, [crown.part]).get(crown.part);
+            x = p[crown.at];
+            y = p[crown.at + 1] + crown.over;
+            tilt = Math.atan2(p[crown.right + 1] - p[crown.left + 1], p[crown.right] - p[crown.left]) - crown.angle;
+        }
+        const unit = this.card.geometry.parameters.height / this.view.height;
+        this.card.updateWorldMatrix(true, false);
+        this.card.localToWorld(position.set((x - this.view.x) * unit, (y - this.view.y) * unit, 0));
+        this.card.getWorldQuaternion(quaternion).multiply(this._q.setFromAxisAngle(this._v.set(0, 0, 1), tilt));
     }
 
     /** Draw the part of the figure that is on screen, at the size it shows at:
