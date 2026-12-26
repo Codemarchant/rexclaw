@@ -117,17 +117,19 @@ export default function GameIntegrationsView({ active }) {
                     <p className="text-muted">
                         {_t("Setup: start your world and open it to LAN (Minecraft "
                             + "prints a new port every time), then run the sidecar "
-                            + "on the same machine as the game (first time: npm "
-                            + "install). Set --username to your companion's name so "
-                            + "the character in the world is them, not a stranger:")}
+                            + "on the same machine as the game (first time, and "
+                            + "after every update: npm ci). Set --username to your "
+                            + "companion's name so the character in the world is "
+                            + "them, not a stranger:")}
                         <br />
                         <code>cd rexclaw\game_integrations\minecraft</code><br />
                         <code>node index.js --port 65000 --username Ara</code>
                     </p>
                     <p className="text-muted">
-                        {_t("Requirements: Node 18+, and a Minecraft Java Edition "
+                        {_t("Requirements: Node 22+, and a Minecraft Java Edition "
                             + "world on a version mineflayer supports (currently up "
-                            + "to 1.21.11).")}
+                            + "to 26.1.2; the bot's README has a way to try newer "
+                            + "ones).")}
                     </p>
                     <div className="rx_row">
                         <div>

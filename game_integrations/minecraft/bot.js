@@ -4,10 +4,12 @@
 "use strict";
 
 const mineflayer = require("mineflayer");
-const { pathfinder, Movements } = require("mineflayer-pathfinder");
+const { pathfinder, Movements, goals } = require("mineflayer-pathfinder");
 const collectBlock = require("mineflayer-collectblock").plugin;
 const pvp = require("mineflayer-pvp").plugin;
 const toolPlugin = require("mineflayer-tool").plugin;
+const { enchantsOf, potionOf, foodPoints, SICKENING } = require("./gear");
+const { isPlacedByPeople } = require("./recipe_planner");
 
 const RECONNECT_BASE_MS = 5000;
 const RECONNECT_MAX_MS = 60000;
@@ -17,19 +19,22 @@ const RECONNECT_MAX_MS = 60000;
 // through a bed, a chest or the base furnace on its way somewhere — the
 // single most unforgivable thing a companion can do in a shared world.
 // (Both mindcraft and mc-agent-neko learned this by destroying their own.)
-const NEVER_BREAK = [
-    "white_bed", "orange_bed", "magenta_bed", "light_blue_bed", "yellow_bed",
-    "lime_bed", "pink_bed", "gray_bed", "light_gray_bed", "cyan_bed",
-    "purple_bed", "blue_bed", "brown_bed", "green_bed", "red_bed", "black_bed",
-    "chest", "trapped_chest", "ender_chest", "barrel", "shulker_box",
-    "crafting_table", "furnace", "blast_furnace", "smoker", "anvil",
-    "chipped_anvil", "damaged_anvil", "enchanting_table", "brewing_stand",
-    "beacon", "conduit", "lodestone", "respawn_anchor", "bell", "jukebox",
-    "lectern", "cartography_table", "fletching_table", "grindstone", "loom",
-    "smithing_table", "stonecutter", "composter", "hopper", "dropper",
-    "dispenser", "observer", "note_block", "bookshelf", "flower_pot",
-    "item_frame", "armor_stand", "spawner", "end_portal_frame",
-];
+const NEVER_BREAK = new Set([
+    "barrel", "crafting_table", "furnace", "blast_furnace", "smoker",
+    "enchanting_table", "brewing_stand", "beacon", "conduit", "lodestone",
+    "respawn_anchor", "bell", "jukebox", "lectern", "cartography_table",
+    "fletching_table", "grindstone", "loom", "smithing_table", "stonecutter",
+    "composter", "hopper", "dropper", "dispenser", "crafter", "observer",
+    "note_block", "flower_pot", "decorated_pot", "beehive", "bee_nest",
+    "spawner", "trial_spawner", "vault", "end_portal_frame",
+]);
+// Whole families: every dye, wood and copper stage, and what comes next.
+const NEVER_BREAK_KINDS = /_bed$|chest$|shulker_box$|shelf$|anvil$|_sign$|_banner$|candle$|_cake$|campfire$|cauldron$|_head$|_skull$|^potted_/;
+// What digging through something BUILT costs on top of the work: the way
+// round, up to this many blocks longer, is taken instead of the wall.
+const THROUGH_A_BUILDING = 25;
+const FOLLOW_TICK_MS = 1000;
+const FOLLOW_LOST_MS = 20000;              // out of sight this long: say so
 
 /** Newest Minecraft release the bot can actually join. mineflayer's own
  *  certification list is the binding limit (minecraft-data usually runs
@@ -55,6 +60,9 @@ class BotHost {
         this._reconnectDelay = RECONNECT_BASE_MS;
         this._listeners = { spawn: [], death: [], chat: [], end: [], health: [], entityHurt: [] };
         this.reflexes = null;   // wired by index.js; surfaced in status()
+        this.skillsRunning = 0; // counted by skills.js: a skill has the body
+        this._following = null; // {username, range, goal, seenAt, saidLost}
+        this._followTimer = null;
         // Where the body last fell. Dropped items stay at that spot (and
         // despawn ~5 minutes later), but by the time anything reacts the
         // bot has already respawned elsewhere — so it has to be captured
@@ -73,6 +81,53 @@ class BotHost {
         }
     }
 
+    /** Follow a player from now on. A goal alone does not last: every fight,
+     *  flight or meal takes it away, and a player who dies or walks through
+     *  a portal comes back as a NEW entity the old goal knows nothing of. So
+     *  it is looked after once a second, and taken up again whenever nothing
+     *  else has the body. */
+    follow(username, range = 3) {
+        this.unfollow();
+        this.skillsRunning = 0;    // one that hung in an abandoned script must not hold this up
+        this._following = { username, range, goal: null, seenAt: Date.now(), saidLost: false };
+        this._followTimer = setInterval(() => this._followTick(), FOLLOW_TICK_MS);
+        this._followTimer.unref?.();
+        this._followTick();
+    }
+
+    unfollow() {
+        clearInterval(this._followTimer);
+        const was = this._following;
+        this._following = null;
+        try {
+            if (was?.goal && this.bot?.pathfinder?.goal === was.goal) this.bot.pathfinder.setGoal(null);
+        } catch (e) { /* gone */ }
+    }
+
+    get following() {
+        return this._following?.username || null;
+    }
+
+    _followTick() {
+        const f = this._following, bot = this.bot;
+        if (!f || !bot?.entity || !bot.pathfinder?.movements) return;
+        const entity = bot.players?.[f.username]?.entity;
+        if (!entity?.isValid) {
+            if (!f.saidLost && Date.now() - f.seenAt > FOLLOW_LOST_MS) {
+                f.saidLost = true;
+                this._emit("ambient", "follow", `You can no longer see ${f.username}, whom you are following. You carry on as soon as they are back in sight.`);
+            }
+            return;
+        }
+        f.seenAt = Date.now();
+        f.saidLost = false;
+        // Someone else has the body: a reflex, a fight, a running skill.
+        if (this.skillsRunning || this.reflexes?.engaged || bot.pvp?.target || bot.isSleeping || bot.vehicle) return;
+        if (f.goal && f.goal.entity === entity && bot.pathfinder.goal === f.goal) return;
+        f.goal = new goals.GoalFollow(entity, f.range);
+        try { bot.pathfinder.setGoal(f.goal, true); } catch (e) { /* next tick */ }
+    }
+
     start() {
         this.stopped = false;
         this._connect();
@@ -80,6 +135,7 @@ class BotHost {
 
     stop() {
         this.stopped = true;
+        this.unfollow();
         try { this.bot?.quit(); } catch (e) { /* already gone */ }
         this.bot = null;
     }
@@ -135,22 +191,19 @@ class BotHost {
             // underground/embedded targets are UNREACHABLE, which is the
             // recipe for the A* blowup below.
             movements.canDig = true;
-            // Pillar-up material: the defaults are dirt+cobblestone only,
-            // which strands a bot carrying nothing but planks in any hole.
-            // Any common junk block should do for scaffolding.
-            for (const n of ["netherrack", "cobbled_deepslate", "stone", "granite", "diorite",
-                "andesite", "tuff", "sandstone", "oak_planks", "spruce_planks", "birch_planks",
-                "jungle_planks", "acacia_planks", "dark_oak_planks", "mangrove_planks", "cherry_planks"]) {
-                const item = bot.registry.itemsByName?.[n];
-                if (item && !movements.scafoldingBlocks.includes(item.id)) {
-                    movements.scafoldingBlocks.push(item.id);
-                }
-            }
+            // (Pillar-up material needs nothing here: the patched pathfinder
+            // already lists every common building block, cheapest first, and
+            // leaves out whatever bot.reserved_blocks holds, see collect.)
             // Never break the player's things while pathing.
-            for (const name of NEVER_BREAK) {
-                const block = bot.registry.blocksByName?.[name];
-                if (block) movements.blocksCantBreak.add(block.id);
+            const built = new Set();
+            for (const block of bot.registry.blocksArray || []) {
+                if (NEVER_BREAK.has(block.name) || NEVER_BREAK_KINDS.test(block.name)) movements.blocksCantBreak.add(block.id);
+                else if (isPlacedByPeople(bot.registry, block.name)) built.add(block.id);
             }
+            // Planks, bricks and glass are somebody's wall. It can still be
+            // got through (a bot shut in must get out), but only when there
+            // is no reasonable way round.
+            movements.exclusionAreasStep.push((block) => (!block.safe && built.has(block.type) ? THROUGH_A_BUILDING : 0));
             // Which doors the bot may OPEN comes from a static list inside
             // mineflayer-pathfinder that predates every wood added since
             // 1.16 — mangrove, cherry, bamboo, crimson, warped, pale oak and
@@ -210,6 +263,22 @@ class BotHost {
             this._emit("death", bot, this.lastDeath);
         });
         bot.on("health", () => { if (this.bot === bot) this._emit("health", bot); });
+        // Getting off is told as the vehicle's passengers WITHOUT the one
+        // who left, which mineflayer reads as news about nobody: it kept
+        // them on the vehicle's list, and us believing we ride.
+        bot._client.on("set_passengers", ({ entityId, passengers }) => {
+            const vehicle = bot.entities?.[entityId];
+            for (const rider of [...(vehicle?.passengers || [])]) {
+                if (passengers.includes(rider.id)) continue;
+                vehicle.passengers = vehicle.passengers.filter((e) => e !== rider);
+                if (rider.vehicle === vehicle) rider.vehicle = null;
+            }
+            if (!bot.vehicle || bot.vehicle.id !== entityId || passengers.includes(bot.entity?.id)) return;
+            const left = bot.vehicle;
+            bot.vehicle = null;
+            if (bot.entity) bot.entity.vehicle = null;
+            bot.emit("dismount", left);
+        });
         // Packet-level damage attribution (1.20+ damage_event): the reflex
         // layer prefers this over guessing the nearest hostile.
         bot.on("entityHurt", (entity, source) => {
@@ -232,10 +301,12 @@ class BotHost {
             // The one everyone hits after a Minecraft update: protocol
             // support lags new releases by weeks. Say what actually works.
             let hint = null;
-            if (/no data available|is not supported/i.test(e.message || "")) {
+            if (/no data available|is not supported|unsupported protocol version/i.test(e.message || "")) {
                 hint = `that Minecraft version is newer than the bot's protocol data. `
                     + `Newest supported release: ${newestSupportedVersion()}. In the Minecraft `
-                    + `launcher, create an Installation pinned to it and open the world with that.`;
+                    + `launcher, create an Installation pinned to it and make a new world with that `
+                    + `(a world already opened in a newer version should not be opened in an older one), `
+                    + `or put ViaProxy in between (see the bot's README).`;
                 this.log(`→ ${hint}`);
             }
             if (this.bot === bot) this._emit("error", e.message, hint);
@@ -352,6 +423,7 @@ class BotHost {
             // Riding something? Then walking/pathing/placing is impossible
             // until dismount() — the model could not see this before.
             riding: bot.vehicle ? (bot.vehicle.name || "a vehicle") : null,
+            following: this.following,
             oxygen: bot.oxygenLevel ?? null,
             effects,
             xpLevel: bot.experience?.level ?? null,
@@ -388,6 +460,7 @@ class BotHost {
             if (bot.pvp?.target) return `fighting a ${bot.pvp.target.name || "mob"}`;
             if (bot.targetDigBlock) return `digging ${bot.targetDigBlock.name}`;
             if (bot.vehicle) return `riding ${bot.vehicle.name || "a vehicle"}`;
+            if (this.following) return `following ${this.following}`;
             if (bot.pathfinder?.isMoving?.()) return "travelling";
             return "standing still";
         } catch (e) {
@@ -405,6 +478,11 @@ class BotHost {
         for (const item of bot.inventory?.items() || []) {
             const entry = merged[item.name] || (merged[item.name] = { name: item.name, count: 0 });
             entry.count += item.count;
+            // What can be eaten, and what it is worth: seen here, not found
+            // out by trying.
+            const food = foodPoints(bot, item.name);
+            if (food) entry.food = food;
+            if (food && SICKENING.has(item.name)) entry.makesYouSick = true;
             const max = item.maxDurability;
             if (max) {
                 const left = max - (item.durabilityUsed || 0);
@@ -414,8 +492,11 @@ class BotHost {
                 }
             }
             try {
-                const names = (item.enchants || []).map((e) => e.name).filter(Boolean);
+                const names = enchantsOf(bot, item);
                 if (names.length) entry.enchants = [...new Set([...(entry.enchants || []), ...names])];
+                // Bottles all share one name: say what is in them.
+                const holds = potionOf(item);
+                if (holds) (entry.potions || (entry.potions = {}))[holds] = (entry.potions?.[holds] || 0) + item.count;
             } catch (e) { /* nbt shape varies by version */ }
         }
         return Object.values(merged);

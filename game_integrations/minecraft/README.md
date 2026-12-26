@@ -7,15 +7,20 @@ one person: you're not operating a bot, your companion is *in there*.
 
 ## Quick start
 
-Requirements: Node 18+, a Minecraft **Java Edition** world on a version
-mineflayer supports (currently up to 1.21.11 — protocol support lags new
-Minecraft releases by a few weeks), and a running Rexclaw server.
+Requirements: Node 22+, a Minecraft **Java Edition** world on a version
+mineflayer supports (currently up to 26.1.2; see
+[Newer Minecraft versions](#newer-minecraft-versions) for 26.2 and later),
+and a running Rexclaw server.
 
 ```bash
 cd game_integrations/minecraft
-npm install
+npm ci
 node index.js --port 65000 --username Ara
 ```
+
+Run `npm ci` again after updating Rexclaw. Not `npm install`: the bot
+patches some of its libraries, and changed patches only go onto a fresh copy
+of them, which is what `npm ci` puts in place.
 
 The easiest target is a LAN world: open your single-player world to LAN and
 pass the port Minecraft prints — **it changes every time the world is
@@ -27,6 +32,29 @@ Edit), and set your own in-game username under **Games → Minecraft bot**
 so the bot treats your orders as its user's. The `minecraft_command` /
 `minecraft_status` tools appear only in calls started while the sidecar is
 connected.
+
+## Newer Minecraft versions
+
+Support for a new Minecraft release has to arrive in mineflayer first. Today
+that ends at 26.1.2: 26.2, 26.3 and 26.4 worlds are refused, with a message
+that names the newest version that works. Two ways round it:
+
+- **Play on a supported version.** In the Minecraft launcher, create an
+  installation pinned to 26.1.2 and make a new world with it. Don't open a
+  world from a newer version in an older one; it can be damaged.
+- **Put [ViaProxy](https://github.com/ViaVersion/ViaProxy) in between.** It
+  is a separate Java program that translates between versions, and lists
+  servers up to 26.4.1. Run its jar, enter your world's address
+  (`127.0.0.1:<lan port>`) and version, and press **Start**. Then point the
+  bot at the address ViaProxy displays instead of at the world, on a version
+  the bot knows:
+
+  ```bash
+  node index.js --host 127.0.0.1 --port <ViaProxy's port> --version 26.1 --username Ara
+  ```
+
+  We have not tested this route. Things added after 26.1 reach the bot as
+  the nearest older equivalent, so it may misjudge them.
 
 ## Configuration
 
@@ -59,7 +87,9 @@ brain — a text model (Games → Minecraft bot: Grok on your xAI key, or an
 OpenAI, Claude or local connection from Settings → Models & providers) that answers
 each event with a small JavaScript plan, executed in a sandbox against a
 skill library (pathfinding, mining, crafting + a recursive recipe planner,
-smelting, chests, combat, building blocks, torches, armor, sleeping) with
+smelting, brewing, chests, farming, breeding, fishing, villager trading,
+enchanting, anvil and smithing table, buckets, boats and minecarts, combat,
+guarding you, building blocks, signs, torches, armor, sleeping) with
 an ASCII map for spatial reasoning. A reflex layer underneath keeps the
 bot alive without spending model calls: it eats when hungry, fights back
 when a hostile mob lands a hit, and flees at low health.
@@ -94,19 +124,25 @@ A stuck watchdog aborts any travel-type action that has gone nowhere for
 20 seconds with a diagnosable error, instead of letting a wedged path
 silently burn the script budget.
 
-The bot will not break your things: beds, chests, barrels and workstations
-are excluded from pathfinding's dig list, so it routes around your base
-rather than through it. It notices the world around it too — someone
+Walking somewhere never breaks your beds, chests, signs or workstations, and
+walls of planks, bricks or glass are only dug through when there is no
+reasonable way round (a bot shut in still has to get out). Asked to collect
+planks or cobblestone, it makes them or takes them from the wild instead of
+from a building. It notices the world around it too — someone
 joining, a gift thrown to it, rain, nightfall, a whisper — and carries that
 into its next decision without spending a model call on each event.
+
+What it cannot do: steer a boat or a horse (it can ride along with you),
+fly with an elytra, fight other players, or use the loom, cartography table,
+stonecutter and beacon.
 
 ## Tests
 
 `npm test` runs every suite in `test/` — each one a plain script with no
 framework or extra dependencies, exercising the brain's harness logic
 (interrupts, goal/plan state, failure budgets, the abort-check rewriter)
-and the skill library's pure parts (blueprint diffing, position shapes)
-against mocks. They need no Minecraft server and no API key.
+and the skill library's logic (blueprint diffing, position shapes, farming,
+chests, handing items over) against mocks. They need no Minecraft server and no API key.
 
 The skills that actually touch mineflayer are covered only by mocks — those
 meet reality on a live server.
@@ -124,12 +160,14 @@ against a skill library, with interrupt/error-burst/no-action guards — is
 modeled on the Minecraft integration of [Project AIRI](https://github.com/moeru-ai/airi)
 (`integrations/minecraft`), MIT License, Copyright (c) 2024-PRESENT Neko
 Ayaka and contributors. Portions of this sidecar are ported or adapted from
-that codebase under the same license — including
-`patches/mineflayer-pathfinder+*.patch` (stuck-loop breaker, door/trapdoor
-traversal, lava escape; applied automatically via patch-package on
-`npm install`), which itself derives from
-[Mindcraft](https://github.com/kolbytn/mindcraft) (MIT, Copyright (c) 2024
-Kolby Nottingham). The building designs in `designs/*.json` are Mindcraft's
+that codebase under the same license.
+
+The library fixes in `patches/` (pathfinding, containers, item pickup,
+melee, climbing; applied by patch-package during `npm ci`) derive from
+[Mindcraft](https://github.com/mindcraft-bots/mindcraft)'s (MIT, Copyright
+(c) 2024 Kolby Nottingham), and several skills follow its versions: farming,
+digging down, villager trades, step-by-step crafting and the storage room
+check. The building designs in `designs/*.json` are Mindcraft's
 construction schematics (`src/agent/npc/construction`), used verbatim under
 the same license. Built on the
 [PrismarineJS](https://github.com/PrismarineJS) family (mineflayer,

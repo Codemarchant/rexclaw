@@ -13,6 +13,7 @@
 "use strict";
 
 const { goals } = require("mineflayer-pathfinder");
+const { bestWeapon, foodPoints } = require("./gear");
 
 const EAT_AT_FOOD = 14;            // saturation headroom: eat before it matters
 const EAT_CRITICAL = 6;            // eat even mid-combat below this
@@ -179,17 +180,23 @@ class Reflexes {
     async _sandGuard(bot) {
         if (this.engaged) return;
         try {
-            const base = bot.entity.position.floored();
-            let falling = false;
-            for (let dy = 2; dy <= 4; dy++) {
-                const b = bot.blockAt(base.offset(0, dy, 0));
-                if (b && /sand|gravel|concrete_powder|anvil/.test(b.name)) { falling = true; break; }
-            }
+            // A block that has come loose is a falling_block ENTITY. Going by
+            // sand or gravel sitting overhead instead made the bot bolt
+            // forward twice a second under every sandy overhang.
+            const pos = bot.entity.position;
+            // Really overhead: its half block and our half body overlap. In
+            // the column NEXT to us (a gravel bank being dug from the side)
+            // it lands beside us, and running then ends underneath it.
+            const falling = Object.values(bot.entities || {}).find((e) =>
+                e?.name === "falling_block" && e.isValid && e.position
+                && Math.abs(e.position.x - pos.x) < 0.75 && Math.abs(e.position.z - pos.z) < 0.75
+                && e.position.y > pos.y + 1 && e.position.y < pos.y + 10);
             if (!falling) return;
-            const head = bot.blockAt(base.offset(0, 1, 0));
-            if (head && head.boundingBox === "block") return;   // already covered
+            const way = this._wayOut(bot, falling.position);
+            if (!way) return;   // walled in: nothing to gain by pushing at rock
             this.engaged = "escape";
             this._notify("something's falling above me — moving out of the way", "normal");
+            await bot.lookAt(way, true);
             bot.setControlState("sprint", true);
             bot.setControlState("forward", true);
             await new Promise((r) => setTimeout(r, 600));
@@ -198,6 +205,22 @@ class Reflexes {
         } catch (e) { /* non-fatal */ } finally {
             if (this.host.bot === bot && this.engaged === "escape") this.engaged = null;
         }
+    }
+
+    /** Eye-level point of the open neighbouring cell furthest from what is
+     *  coming down, or null when there is none. */
+    _wayOut(bot, from) {
+        const feet = bot.entity.position.floored();
+        let best = null, bestD = -1;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const cell = feet.offset(dx, 0, dz);
+            if ([0, 1].some((dy) => bot.blockAt(cell.offset(0, dy, 0))?.boundingBox !== "empty")) continue;
+            if (/lava|fire/.test(bot.blockAt(cell)?.name || "") || bot.blockAt(cell.offset(0, -1, 0))?.boundingBox !== "block") continue;
+            const point = cell.offset(0.5, 1.6, 0.5);
+            const d = Math.hypot(point.x - from.x, point.z - from.z);
+            if (d > bestD) { bestD = d; best = point; }
+        }
+        return best;
     }
 
     /** On fire and holding water: douse yourself. The cheapest life saved
@@ -248,7 +271,13 @@ class Reflexes {
         const bot = this.host.bot;
         this.engaged = "fight";
         this._notify(`a ${attacker.name} is on me — fighting it off`, "normal");
+        // With a weapon, not with whatever mining left in hand, and the tool
+        // goes back afterwards: a dig was often going on.
+        const held = bot.heldItem;
+        const weapon = bestWeapon(bot);
+        const swapped = weapon && weapon.name !== held?.name;
         try {
+            if (swapped) await bot.equip(weapon, "hand").catch(() => {});
             bot.pvp.attack(attacker);
             const started = Date.now();
             while (attacker.isValid && Date.now() - started < ENGAGE_TIMEOUT_MS) {
@@ -262,7 +291,10 @@ class Reflexes {
             }
         } finally {
             try { bot.pvp.stop(); } catch (e) { /* fine */ }
-            if (this.host.bot === bot) this.engaged = null;
+            if (swapped && held && this.engaged === "fight" && this.host.bot === bot) {
+                await bot.equip(held, "hand").catch(() => {});
+            }
+            if (this.host.bot === bot && this.engaged === "fight") this.engaged = null;
         }
     }
 
@@ -314,18 +346,17 @@ class Reflexes {
         if (food > EAT_AT_FOOD && !eatToHeal) return;
         if (this.engaged === "fight" && food > EAT_CRITICAL && !eatToHeal) return;
 
-        const foods = bot.registry.foodsByName || {};
         const desperate = health <= EAT_CRITICAL;
         let bestItem = null, bestPoints = -1;
         let rawItem = null, rawPoints = -1;
         for (const item of bot.inventory.items()) {
-            const f = foods[item.name];
-            if (!f || BAD_FOODS.has(item.name)) continue;
+            const points = foodPoints(bot, item.name);
+            if (!points || BAD_FOODS.has(item.name)) continue;
             if (RAW_COOKABLE.has(item.name)) {
-                if (f.foodPoints > rawPoints) { rawPoints = f.foodPoints; rawItem = item; }
+                if (points > rawPoints) { rawPoints = points; rawItem = item; }
                 continue;
             }
-            if (f.foodPoints > bestPoints) { bestPoints = f.foodPoints; bestItem = item; }
+            if (points > bestPoints) { bestPoints = points; bestItem = item; }
         }
         if (!bestItem && desperate) bestItem = rawItem;   // raw beats dead
         if (!bestItem) return;   // nothing edible — the brain's low-food event handles it
@@ -346,4 +377,4 @@ class Reflexes {
     }
 }
 
-module.exports = { Reflexes };
+module.exports = { Reflexes, isHostileMob };

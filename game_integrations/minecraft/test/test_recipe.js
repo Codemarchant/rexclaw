@@ -85,7 +85,8 @@ const botWith = (items = []) => ({
 //    requirement, so neither pickaxe is re-crafted.
 {
     assert.deepStrictEqual(qualifyingItems("stone_pickaxe"),
-        ["stone_pickaxe", "iron_pickaxe", "golden_pickaxe", "diamond_pickaxe", "netherite_pickaxe"]);
+        ["stone_pickaxe", "copper_pickaxe", "iron_pickaxe", "diamond_pickaxe", "netherite_pickaxe"],
+        "copper mines what stone does, gold mines no more than wood");
     const plan = planRecipe(botWith([{ name: "iron_pickaxe", count: 1 }]), "raw_iron", 1);
     const names = plan.steps.map((s) => s.item);
     assert.ok(!names.includes("stone_pickaxe"), `must not re-craft a downgrade: ${names}`);
@@ -120,5 +121,35 @@ const botWith = (items = []) => ({
 assert.strictEqual(describePlan(botWith([{ name: "oak_log", count: 9 }]), "oak_log", 4),
     "You already have 4x oak_log.");
 assert.ok(/not a real item id/.test(describePlan(botWith(), "unobtainium", 1)));
+
+// 7. Against the real book: things come from the world, never from somebody's
+//    furniture, every step can be done when its turn comes, and the wood at
+//    hand is the wood that gets used.
+{
+    const real = require("prismarine-registry")("26.1");
+    const holding = (items) => ({ registry: real, inventory: { items: () => Object.entries(items).map(([name, count]) => ({ name, count })) } });
+    const wants = {
+        wooden_pickaxe: { oak_log: 4 }, chest: { birch_log: 3 }, torch: { coal: 2, oak_log: 1 }, iron_pickaxe: {},
+        furnace: { wooden_pickaxe: 1 }, white_bed: {}, obsidian: {}, diamond: {}, gold_ingot: {}, enchanting_table: {}, bow: {}, bucket: {},
+    };
+    for (const [item, held] of Object.entries(wants)) {
+        const plan = planRecipe(holding(held), item, 1, { stations: ["crafting_table", "furnace"] });
+        const text = describePlan(holding(held), item, 1);
+        assert.ok(plan.steps.length && !/unknown/.test(text), `${item} must have a full plan:\n${text}`);
+        const got = new Set(Object.keys(held));
+        for (const s of plan.steps) {
+            assert.ok(!/planks|chest$|torch|_block$|furnace|table|campfire|door/.test(s.source || ""), `${item}: ${s.item} from ${s.source} is somebody's`);
+            const uses = [...Object.keys(s.ingredients || {}), ...(s.from ? [s.from] : []), ...(s.needsTable ? ["crafting_table"] : []), ...(s.action === "smelt" ? ["furnace"] : [])];
+            for (const u of uses) assert.ok(got.has(u), `${item}: ${s.action} ${s.item} comes before its ${u}`);
+            if (s.tool) assert.ok(qualifyingItems(s.tool).some((t) => got.has(t)), `${item}: ${s.item} comes before its ${s.tool}`);
+            got.add(s.item);
+        }
+    }
+    const birch = planRecipe(holding({ birch_log: 3 }), "chest", 1);
+    assert.deepStrictEqual(birch.steps.map((s) => s.item), ["birch_planks", "chest"]);
+    const spruce = planRecipe(holding({}), "stick", 1, { prefer: ["spruce_log"] });
+    assert.strictEqual(spruce.steps[0].item, "spruce_log", "the wood that grows here comes first");
+    assert.ok(planRecipe(holding({ diamond_sword: 1 }), "iron_sword", 1).steps.length, "asked for iron, diamond is no answer");
+}
 
 console.log("RECIPE-OK");

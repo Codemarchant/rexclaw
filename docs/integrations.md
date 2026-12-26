@@ -24,13 +24,18 @@ text chat.
 Your companion can join your Minecraft (Java Edition) world as its own
 player: you direct them by voice, they play for real, and they react aloud
 to what happens. The bot runs as a sidecar process next to the game. It
-isn't part of the desktop app download, so run it from a source checkout (Node 18+):
+isn't part of the desktop app download, so run it from a source checkout (Node 22+):
 
 ```bash
 cd game_integrations/minecraft
-npm install
+npm ci          # first time, and after every update
 node index.js --port <lan port> --username <YourCompanionsName>
 ```
+
+It joins worlds up to Minecraft 26.1.2; the guide linked below has a way to
+try newer ones. Besides mining, crafting, building and fighting, they can
+farm, breed animals, fish, brew potions, trade with villagers, enchant and
+repair gear, put up signs and stand guard over you.
 
 Then enable **Minecraft bot** for a companion (Companions → Edit) and set it
 up on the **Games** tab: your in-game name, and where the bot's planner runs

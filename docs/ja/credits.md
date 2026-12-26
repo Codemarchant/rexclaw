@@ -79,9 +79,9 @@
 - ニューラルボディモーション：モデルは © Codemarchant、非商用に限り
   無料で、MIT ライセンスの対象外です。条件は
   `server/neural_motion/models/neural_model/LICENSE-MODEL.md` に。
-- Minecraft サイドカー：ブレインのアーキテクチャと pathfinder パッチは
-  **[Project AIRI](https://github.com/moeru-ai/airi)**（MIT）、それらの
-  パッチの出自と建築スキーマは
-  **[Mindcraft](https://github.com/kolbytn/mindcraft)**（MIT）、mineflayer
+- Minecraft サイドカー：ブレインのアーキテクチャは
+  **[Project AIRI](https://github.com/moeru-ai/airi)**（MIT）、ライブラリの
+  パッチ、いくつかのスキル、建築スキーマは
+  **[Mindcraft](https://github.com/mindcraft-bots/mindcraft)**（MIT）、mineflayer
   は **[PrismarineJS](https://github.com/PrismarineJS)**（MIT）。詳細は
   `game_integrations/minecraft/README.md` を参照。

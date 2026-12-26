@@ -29,7 +29,16 @@ const SMELT_SOURCES = {
     glass: "sand",
     stone: "cobblestone",
     smooth_stone: "stone",
+    smooth_sandstone: "sandstone",
     brick: "clay_ball",
+    nether_brick: "netherrack",
+    terracotta: "clay",
+    netherite_scrap: "ancient_debris",
+    popped_chorus_fruit: "chorus_fruit",
+    green_dye: "cactus",
+    lime_dye: "sea_pickle",
+    sponge: "wet_sponge",
+    resin_brick: "resin_clump",
     charcoal: "oak_log",
     dried_kelp: "kelp",
     baked_potato: "potato",
@@ -55,16 +64,73 @@ const ANIMAL_SOURCES = {
     white_wool: "sheep",
     egg: "chicken",
     feather: "chicken",
+    ink_sac: "squid",
+    glow_ink_sac: "glow_squid",
+    string: "spider",
+    spider_eye: "spider",
+    bone: "skeleton",
+    arrow: "skeleton",
+    rotten_flesh: "zombie",
+    gunpowder: "creeper",
+    ender_pearl: "enderman",
+    slime_ball: "slime",
+    phantom_membrane: "phantom",
+    prismarine_shard: "guardian",
+    blaze_rod: "blaze",
+    breeze_rod: "breeze",
+    ghast_tear: "ghast",
+    magma_cream: "magma_cube",
+    wither_skeleton_skull: "wither_skeleton",
+    shulker_shell: "shulker",
 };
 
-// Tool tiers, weakest first — a requirement is met by anything at or above it.
-const TOOL_TIERS = ["wooden", "stone", "iron", "golden", "diamond", "netherite"];
+// Tool materials, weakest first, with how hard a block each can harvest — a
+// requirement is met by anything that mines at least as well. Gold is quick
+// but harvests no more than wood; copper stands level with stone.
+const HARVEST_LEVEL = { wooden: 0, golden: 0, stone: 1, copper: 1, iron: 2, diamond: 3, netherite: 4 };
+const TOOL_TIERS = Object.keys(HARVEST_LEVEL);
 const TOOL_KINDS = ["pickaxe", "axe", "shovel", "hoe", "sword"];
-const MAX_DEPTH = 8;          // recursion guard for cost estimation
 const UNREACHABLE = 999;
+const UNKNOWN_SOURCE = 20;    // nobody knows where it comes from: last resort
+
+// Blocks that have a recipe and still lie about in the world. Any OTHER
+// craftable block is something a person put there: "mine a chest" and "mine
+// a torch" are not where chests and torches come from.
+const NATURAL_THOUGH_CRAFTABLE = new Set([
+    "granite", "diorite", "andesite", "sandstone", "red_sandstone", "coarse_dirt",
+    "mossy_cobblestone", "muddy_mangrove_roots", "clay", "snow", "snow_block",
+    "packed_ice", "blue_ice", "melon", "glowstone", "magma_block", "bone_block",
+    "dripstone_block", "amethyst_block", "nether_wart_block", "prismarine",
+    "resin_clump", "moss_carpet", "pale_moss_carpet",
+]);
+// Placed things that no recipe gives away (cobblestone comes from stone).
+const ALWAYS_PLACED = /^(cobblestone|cobbled_deepslate|redstone_wire|tripwire|piston_head|moving_piston)$|cauldron$|_cake$|wall_/;
+const OTHER_DIMENSION = /^(nether_|nether$|netherrack|soul_|blackstone|gilded_|basalt|glowstone|magma_block|ancient_debris|crimson_|warped_|shroomlight|end_stone|chorus_)/;
+const WANTED_FIRST = new Set(["oak_log", "cobblestone"]);   // what to name when nothing else decides
+// Easy to break, hard to come across: only in some biomes, or in a garden.
+const SCARCE = /^(bamboo|cherry_|pale_oak_|mangrove_|beetroot|wither_rose|torchflower|pitcher_)/;
+// A bucket of something is an empty bucket used on it.
+const BUCKET_SOURCES = { milk_bucket: "cow", water_bucket: "water", lava_bucket: "lava" };
 
 function smeltSource(itemName) {
     return SMELT_SOURCES[itemName] || null;
+}
+
+/** Every furnace input that gives the item: any log makes charcoal. */
+function smeltSources(registry, itemName) {
+    if (itemName === "charcoal") {
+        return Object.keys(registry.itemsByName).filter((n) => /_(log|stem)$/.test(n) && !n.startsWith("stripped_"));
+    }
+    const from = smeltSource(itemName);
+    return from ? [from] : [];
+}
+
+/** Did somebody put this block there, as far as its name can tell? */
+function isPlacedByPeople(registry, blockName) {
+    if (NATURAL_THOUGH_CRAFTABLE.has(blockName)) return false;
+    if (ALWAYS_PLACED.test(blockName) || blockName.startsWith("potted_")) return true;
+    const item = registry.itemsByName?.[blockName];
+    return !!(item && registry.recipes?.[item.id]?.length);
 }
 
 function animalSource(itemName) {
@@ -80,16 +146,23 @@ function toolParts(name) {
 
 /** Every item that would satisfy a requirement for `name` — itself, plus
  *  any higher tier of the same tool. */
+const QUALIFYING = new Map();
 function qualifyingItems(name) {
-    const parts = toolParts(name);
-    if (!parts) return [name];
-    return TOOL_TIERS.slice(TOOL_TIERS.indexOf(parts.tier))
-        .map((tier) => `${tier}_${parts.kind}`);
+    let all = QUALIFYING.get(name);
+    if (!all) {
+        const parts = toolParts(name);
+        all = !parts ? [name] : [name, ...TOOL_TIERS.map((tier) => `${tier}_${parts.kind}`)
+            .filter((alt, i) => alt !== name && HARVEST_LEVEL[TOOL_TIERS[i]] >= HARVEST_LEVEL[parts.tier])];
+        QUALIFYING.set(name, all);
+    }
+    return all;
 }
 
 /** How many of `name` the ledger can cover, counting higher tool tiers. */
 function heldFor(available, name) {
-    return qualifyingItems(name).reduce((n, alt) => n + (available[alt] || 0), 0);
+    let held = 0;
+    for (const alt of qualifyingItems(name)) held += available[alt] || 0;
+    return held;
 }
 
 /** Spend `qty` of `name` from the ledger, weakest qualifying tier first so a
@@ -150,18 +223,62 @@ function craftingRecipes(registry, itemName) {
         }
         const result = r.result;
         const count = typeof result === "number" ? 1 : (result?.count ?? 1);
-        out.push({ ingredients, outputCount: Math.max(1, count) });
+        const needsTable = Array.isArray(r.inShape)
+            ? r.inShape.length > 2 || r.inShape.some((row) => row.length > 2)
+            : ids.length > 4;
+        out.push({ ingredients, outputCount: Math.max(1, count), needsTable });
     }
     return out.length ? out : null;
 }
 
-/** Blocks whose drops include the item — "where do I mine this". */
+// Field crops, keyed by BLOCK name. minecraft-data lists only what a plant
+// drops at any age (its seed), so "wheat" had no known source at all and
+// neither did beetroot. `ripe` is the age that yields the crop itself.
+const CROPS = {
+    wheat: { item: "wheat", seed: "wheat_seeds", ripe: 7, soil: "farmland" },
+    carrots: { item: "carrot", seed: "carrot", ripe: 7, soil: "farmland" },
+    potatoes: { item: "potato", seed: "potato", ripe: 7, soil: "farmland" },
+    beetroots: { item: "beetroot", seed: "beetroot_seeds", ripe: 3, soil: "farmland" },
+    nether_wart: { item: "nether_wart", seed: "nether_wart", ripe: 3, soil: "soul_sand" },
+};
+
+/** The crop block for a crop's block or item name ("carrot" → "carrots"),
+ *  or null. Seeds that are not themselves the crop don't count: asking for
+ *  wheat_seeds means grass, not somebody's young wheat. */
+function cropBlockFor(name) {
+    if (CROPS[name]) return name;
+    return Object.keys(CROPS).find((block) => CROPS[block].item === name) || null;
+}
+
+/** Blocks that only SOMETIMES drop the item, which minecraft-data leaves out
+ *  of `drops` (or lists in one version and not the next). Mining one of
+ *  these and getting nothing is normal: try the next. */
+function chanceSources(registry, itemName) {
+    let names = [];
+    if (itemName === "flint") names = ["gravel"];
+    else if (itemName === "wheat_seeds") names = ["short_grass", "tall_grass", "grass", "fern"];
+    else if (itemName === "snowball") names = ["snow", "snow_block"];
+    else if (itemName === "apple") names = ["oak_leaves", "dark_oak_leaves"];
+    else if (itemName.endsWith("_sapling")) names = [itemName.replace(/_sapling$/, "_leaves")];
+    return names.filter((n) => registry.blocksByName?.[n]);
+}
+
+/** Blocks to mine for the item — "where do I get this". Only what the world
+ *  itself provides: placed things (potted plants, chests, an ender chest for
+ *  its obsidian) are somebody's. */
 function blockSources(registry, itemName) {
     const item = registry.itemsByName[itemName];
     if (!item) return [];
+    const crop = cropBlockFor(itemName);
+    if (crop && registry.blocksByName?.[crop]) return [crop];
+    const chance = chanceSources(registry, itemName);
+    if (chance.length) return chance;
     const sources = [];
     for (const block of Object.values(registry.blocks)) {
-        if (block.drops && block.drops.includes(item.id)) sources.push(block.name);
+        if (!block.drops?.includes(item.id) || isPlacedByPeople(registry, block.name)) continue;
+        // The plant itself over its sprout, its stem or its lower half.
+        if (block.name === itemName) sources.unshift(block.name);
+        else if (!/_stem$|_sapling$|_plant$/.test(block.name)) sources.push(block.name);
     }
     return sources;
 }
@@ -185,14 +302,6 @@ function requiredTool(registry, blockName) {
     return best;
 }
 
-/** Does crafting this need a 3x3 grid? Probed against the live bot (2x2
- *  recipes resolve with no table). */
-function needsCraftingTable(bot, itemName) {
-    const item = bot.registry.itemsByName[itemName];
-    if (!item) return false;
-    return bot.recipesFor(item.id, null, 1, null).length === 0;
-}
-
 function inventoryCounts(bot) {
     const counts = {};
     for (const item of bot.inventory.items()) {
@@ -201,77 +310,105 @@ function inventoryCounts(bot) {
     return counts;
 }
 
-/** Every way to obtain an item, in no particular order. */
-function methodsFor(bot, name) {
-    const registry = bot.registry;
-    const out = [];
-    for (const recipe of craftingRecipes(registry, name) || []) {
-        out.push({ kind: "craft", ingredients: recipe.ingredients, outputCount: recipe.outputCount });
-    }
-    const smelt = smeltSource(name);
-    if (smelt) out.push({ kind: "smelt", from: smelt });
-    for (const source of blockSources(registry, name)) {
-        out.push({ kind: "gather", source, tool: requiredTool(registry, source) });
-    }
-    const animal = animalSource(name);
-    if (animal) out.push({ kind: "hunt", source: animal });
-    return out;
-}
-
-/** Rough cost of obtaining `name`: how deep the tree goes, plus how often
- *  this route has actually failed in the world. Memoised per plan. */
-function costOf(bot, name, ctx, depth = 0) {
-    if (heldFor(ctx.available, name) > 0) return 0;
-    if (depth > MAX_DEPTH || ctx.stack.has(name)) return UNREACHABLE;
-    if (ctx.memo.has(name)) return ctx.memo.get(name);
-    ctx.stack.add(name);
-    let best = UNREACHABLE;
-    for (const method of methodsFor(bot, name)) {
-        let child = 0;
-        if (method.kind === "craft") {
-            for (const ing of Object.keys(method.ingredients)) {
-                child = Math.max(child, costOf(bot, ing, ctx, depth + 1));
-            }
-        } else if (method.kind === "smelt") {
-            child = costOf(bot, method.from, ctx, depth + 1);
-        } else if (method.kind === "gather" && method.tool) {
-            child = costOf(bot, method.tool, ctx, depth + 1);
-        }
-        if (child >= UNREACHABLE) continue;
-        best = Math.min(best, 1 + child + (ctx.fails[methodKey(name, method)] || 0));
-    }
-    // No method at all = a base resource: find it in the world.
-    if (best === UNREACHABLE && !methodsFor(bot, name).length) best = 1 + (ctx.fails[name] || 0);
-    ctx.stack.delete(name);
-    ctx.memo.set(name, best);
-    return best;
-}
-
 /** Stable id for "this way of getting this item", for failure counting. */
 function methodKey(name, method) {
     if (method.kind === "craft") return `craft:${name}`;
     if (method.kind === "smelt") return `smelt:${name}:${method.from}`;
     if (method.kind === "gather") return `gather:${name}:${method.source}`;
+    if (method.kind === "fill") return `fill:${name}`;
     return `hunt:${name}:${method.source}`;
 }
 
-/** Cheapest way to get `name` right now, accounting for past failures. */
-function bestMethod(bot, name, ctx) {
-    let best = null, bestCost = UNREACHABLE;
-    for (const method of methodsFor(bot, name)) {
-        let child = 0;
-        if (method.kind === "craft") {
-            for (const ing of Object.keys(method.ingredients)) {
-                child = Math.max(child, costOf(bot, ing, ctx, 1));
-            }
-        } else if (method.kind === "smelt") {
-            child = costOf(bot, method.from, ctx, 1);
-        } else if (method.kind === "gather" && method.tool) {
-            child = costOf(bot, method.tool, ctx, 1);
+/** Every way to obtain every item, worked out once per registry: the whole
+ *  book is needed to weigh one plan. */
+const METHOD_BOOKS = new WeakMap();
+function methodBook(registry) {
+    let book = METHOD_BOOKS.get(registry);
+    if (book) return book;
+    book = new Map();
+    for (const name of Object.keys(registry.itemsByName)) {
+        const out = [];
+        for (const recipe of craftingRecipes(registry, name) || []) out.push({ kind: "craft", ...recipe });
+        for (const from of smeltSources(registry, name)) out.push({ kind: "smelt", from });
+        for (const source of blockSources(registry, name)) {
+            out.push({ kind: "gather", source, tool: requiredTool(registry, source) });
         }
+        if (BUCKET_SOURCES[name]) out.push({ kind: "fill", from: "bucket", source: BUCKET_SOURCES[name] });
+        const animal = animalSource(name);
+        if (animal) out.push({ kind: "hunt", source: animal });
+        book.set(name, out);
+    }
+    METHOD_BOOKS.set(registry, book);
+    return book;
+}
+
+/** What one step costs by itself: its failures so far, a trip to another
+ *  dimension, and a nudge toward what is known to be close by. */
+function stepCost(name, method, ctx) {
+    let cost = 1 + (ctx.fails[methodKey(name, method)] || 0);
+    if (method.kind === "gather") {
+        if (!ctx.away && OTHER_DIMENSION.test(method.source)) cost += 12;
+        if (SCARCE.test(name)) cost += 2;
+        if (ctx.prefer.has(name) || ctx.prefer.has(method.source)) cost -= 0.4;
+        else if (WANTED_FIRST.has(name)) cost -= 0.1;
+    }
+    return cost;
+}
+
+/** What a method takes, as [item, count] pairs: ingredients, or the tool. */
+function inputsOf(method, amount) {
+    if (method.kind === "craft") {
+        const crafts = Math.ceil(amount / method.outputCount);
+        return Object.entries(method.ingredients).map(([ing, per]) => [ing, per * crafts]);
+    }
+    if (method.kind === "smelt" || method.kind === "fill") return [[method.from, amount]];
+    return method.kind === "gather" && method.tool ? [[method.tool, 1]] : [];
+}
+
+/** The hardest input decides; the rest only break ties. */
+function hardest(costs) {
+    const top = Math.max(0, ...costs);
+    return top >= UNREACHABLE ? UNREACHABLE : top + 0.01 * costs.reduce((a, b) => a + b, 0);
+}
+
+/** The rough cost of GETTING each item (more of it than we hold): how deep
+ *  its cheapest route goes. Recipes run in circles (ingot, block, ingot), so
+ *  this settles by relaxation: everything starts out of reach, and each pass
+ *  lets costs drop until none does. */
+function costTable(ctx) {
+    if (ctx.costs) return ctx.costs;
+    const costs = new Map();
+    const need = (name) => (heldFor(ctx.available, name) > 0 ? 0 : costs.get(name) ?? UNREACHABLE);
+    for (const [name, methods] of ctx.book) {
+        if (!methods.length) costs.set(name, UNKNOWN_SOURCE + (ctx.fails[name] || 0));
+    }
+    for (let changed = true, pass = 0; changed && pass < 60; pass++) {
+        changed = false;
+        for (const [name, methods] of ctx.book) {
+            for (const method of methods) {
+                const child = hardest(inputsOf(method, 1).map(([input]) => need(input)));
+                if (child >= UNREACHABLE) continue;
+                const cost = child + stepCost(name, method, ctx);
+                if (cost < (costs.get(name) ?? UNREACHABLE) - 1e-9) { costs.set(name, cost); changed = true; }
+            }
+        }
+    }
+    ctx.costs = costs;
+    return costs;
+}
+
+/** Cheapest way to get `amount` more of `name` right now. An ingredient we
+ *  hold only some of still has to be fetched, so it is priced as such. */
+function bestMethod(name, amount, ctx) {
+    const costs = costTable(ctx);
+    const price = (item, qty) => (heldFor(ctx.available, item) >= qty ? 0 : costs.get(item) ?? UNREACHABLE);
+    let best = null, bestCost = UNREACHABLE;
+    for (const method of ctx.book.get(name) || []) {
+        const child = hardest(inputsOf(method, amount)
+            .map(([input, qty]) => (ctx.walking.has(input) ? UNREACHABLE : price(input, qty))));
         if (child >= UNREACHABLE) continue;
-        const cost = 1 + child + (ctx.fails[methodKey(name, method)] || 0);
-        if (cost < bestCost) { bestCost = cost; best = method; }
+        const cost = child + stepCost(name, method, ctx);
+        if (cost < bestCost - 1e-9) { bestCost = cost; best = method; }
     }
     return best;
 }
@@ -281,7 +418,10 @@ function bestMethod(bot, name, ctx) {
  *  dependency order (base materials first).
  *
  *  `opts.fails` is a {methodKey: count} map of routes that have failed in
- *  the world — pass it to make the plan route around them. */
+ *  the world — pass it to make the plan route around them. `opts.prefer`
+ *  names items or blocks known to be close by (which wood grows here).
+ *  `opts.stations` lists the crafting_table/furnace the plan has to provide
+ *  for itself, because none is near. */
 function planRecipe(bot, itemName, amount = 1, opts = {}) {
     const registry = bot.registry;
     if (!registry.itemsByName[itemName]) {
@@ -290,34 +430,41 @@ function planRecipe(bot, itemName, amount = 1, opts = {}) {
     const ctx = {
         available: inventoryCounts(bot),
         fails: opts.fails || {},
-        memo: new Map(),
-        stack: new Set(),
+        prefer: new Set(opts.prefer || []),
+        away: /nether|end/.test(String(bot.game?.dimension || "")),
+        book: methodBook(registry),
+        costs: null,
+        // Recursion stack, NOT a visited set: a visited set silently dropped
+        // the second branch's demand for a shared ingredient (a pickaxe
+        // needs 3 planks for the head plus 2 more via sticks — it reported
+        // 3, not 5).
+        walking: new Set(),
     };
     const steps = [];
     const missing = {};
-    // Recursion stack, NOT a visited set: a visited set silently dropped the
-    // second branch's demand for a shared ingredient (a pickaxe needs 3
-    // planks for the head plus 2 more via sticks — it reported 3, not 5).
-    const walking = new Set();
 
     const resolve = (name, needed) => {
-        if (walking.has(name)) return;   // cycle (gold nugget ↔ ingot)
-        walking.add(name);
+        if (ctx.walking.has(name)) return;   // cycle (gold nugget ↔ ingot)
+        ctx.walking.add(name);
         try {
             resolveInner(name, needed);
         } finally {
-            walking.delete(name);
+            ctx.walking.delete(name);
         }
     };
 
     const resolveInner = (name, needed) => {
-        const have = heldFor(ctx.available, name);
+        // What was ASKED for is meant as said: a diamond sword in the bag
+        // does not make an iron one. A requirement along the way takes any
+        // tool that does the job.
+        const asked = ctx.walking.size === 1 && name === itemName;
+        const have = asked ? ctx.available[name] || 0 : heldFor(ctx.available, name);
         if (have >= needed) { spend(ctx.available, name, needed); return; }
         const short = needed - have;
         spend(ctx.available, name, have);
-        ctx.memo.clear();   // the ledger moved; cached costs are stale
+        ctx.costs = null;   // the ledger moved; the old costs are stale
 
-        const method = bestMethod(bot, name, ctx);
+        const method = bestMethod(name, short, ctx);
 
         if (method?.kind === "smelt") {
             steps.push({ action: "smelt", item: name, amount: short, from: method.from });
@@ -333,7 +480,7 @@ function planRecipe(bot, itemName, amount = 1, opts = {}) {
                 item: name,
                 amount: short,
                 ingredients: scaled,
-                needsTable: needsCraftingTable(bot, name),
+                needsTable: method.needsTable,
             });
             for (const [ing, n] of Object.entries(scaled)) resolve(ing, n);
             // Batch rounding leaves spares — credit them so the next need
@@ -344,11 +491,18 @@ function planRecipe(bot, itemName, amount = 1, opts = {}) {
         }
         if (method?.kind === "gather") {
             // The tool is part of the plan, not a surprise mid-mine.
+            // Mining does not use it up, so the next step has it too.
             if (method.tool && heldFor(ctx.available, method.tool) < 1) {
                 resolve(method.tool, 1);
+                ctx.available[method.tool] = (ctx.available[method.tool] || 0) + 1;
             }
             steps.push({ action: "gather", item: name, amount: short, source: method.source, tool: method.tool || null });
             missing[name] = (missing[name] || 0) + short;
+            return;
+        }
+        if (method?.kind === "fill") {
+            steps.push({ action: "fill", item: name, amount: short, from: method.from, source: method.source });
+            resolve(method.from, short);
             return;
         }
         if (method?.kind === "hunt") {
@@ -362,31 +516,51 @@ function planRecipe(bot, itemName, amount = 1, opts = {}) {
     };
 
     resolve(itemName, Math.max(1, amount | 0));
+    // The furnace first: building one may be what calls for the table.
+    for (const [station, wanted] of [["furnace", (s) => s.action === "smelt"], ["crafting_table", (s) => s.needsTable]]) {
+        if (!opts.stations?.includes(station) || !steps.some(wanted)) continue;
+        if (!ctx.available[station] && !steps.some((s) => s.item === station)) resolve(station, 1);
+    }
 
     // Shared ingredients resolve once per branch — merge the duplicates so
-    // "planks" reads as one line with the TOTAL amount. Each item keeps its
-    // DEEPEST position: parents are pushed before their ingredients, so the
-    // last occurrence sits after every consumer and the reversed rendering
-    // stays in true dependency order.
+    // "planks" reads as one line with the TOTAL amount.
     const byKey = new Map();
-    steps.forEach((s, i) => {
+    for (const s of steps) {
         const key = `${s.action}:${s.item}:${s.from || s.source || ""}`;
         const prior = byKey.get(key);
-        if (!prior) { byKey.set(key, { step: s, at: i }); return; }
-        prior.step.amount += s.amount;
-        if (s.ingredients) {
-            for (const [ing, n] of Object.entries(s.ingredients)) {
-                prior.step.ingredients[ing] = (prior.step.ingredients[ing] || 0) + n;
-            }
+        if (!prior) { byKey.set(key, s); continue; }
+        prior.amount += s.amount;
+        prior.needsTable ||= s.needsTable;
+        for (const [ing, n] of Object.entries(s.ingredients || {})) {
+            prior.ingredients[ing] = (prior.ingredients[ing] || 0) + n;
         }
-        prior.at = i;
-    });
-    const merged = [...byKey.values()].sort((a, b) => a.at - b.at).map((e) => e.step);
+    }
+    // Then put them in the order they can be DONE: everything a step uses
+    // up, stands at or holds comes before it.
+    const merged = [...byKey.values()];
+    const ordered = [];
+    const seen = new Set();
+    const visit = (step) => {
+        if (seen.has(step)) return;
+        seen.add(step);
+        const uses = [...Object.keys(step.ingredients || {})];
+        if (step.from) uses.push(step.from);
+        if (step.tool) {
+            // The tool named, or whichever better one the plan makes instead.
+            uses.push(byKey.has(`craft:${step.tool}:`) ? step.tool
+                : qualifyingItems(step.tool).find((t) => byKey.has(`craft:${t}:`)));
+        }
+        if (step.needsTable) uses.push("crafting_table");
+        if (step.action === "smelt") uses.push("furnace");
+        for (const s of merged) if (uses.includes(s.item)) visit(s);
+        ordered.push(step);
+    };
+    merged.forEach(visit);
     return {
         unknown: false,
-        steps: merged,
+        steps: ordered,
         missing,
-        requiresCraftingTable: merged.some((s) => s.action === "craft" && s.needsTable),
+        requiresCraftingTable: ordered.some((s) => s.needsTable),
     };
 }
 
@@ -397,13 +571,14 @@ function describePlan(bot, itemName, amount = 1, opts = {}) {
     if (plan.unknown) return `"${itemName}" is not a real item id.`;
     if (!plan.steps.length) return `You already have ${amount}x ${itemName}.`;
     const lines = [`Plan for ${amount}x ${itemName} (in order):`];
-    const ordered = [...plan.steps].reverse();
-    ordered.forEach((s, i) => {
+    plan.steps.forEach((s, i) => {
         if (s.action === "craft") {
             const ing = Object.entries(s.ingredients).map(([n, c]) => `${c}x ${n}`).join(" + ");
             lines.push(`${i + 1}. craft ${s.amount}x ${s.item} from ${ing}${s.needsTable ? " (needs crafting_table)" : ""}`);
         } else if (s.action === "smelt") {
             lines.push(`${i + 1}. smelt ${s.amount}x ${s.from} -> ${s.item} (needs furnace + fuel)`);
+        } else if (s.action === "fill") {
+            lines.push(`${i + 1}. use a bucket on ${s.source} for ${s.amount}x ${s.item}`);
         } else if (s.action === "hunt") {
             lines.push(`${i + 1}. hunt ${s.source} for ${s.amount}x ${s.item}`);
         } else {
@@ -423,6 +598,10 @@ function describePlan(bot, itemName, amount = 1, opts = {}) {
 }
 
 module.exports = {
+    CROPS,
+    cropBlockFor,
+    chanceSources,
+    isPlacedByPeople,
     planRecipe, describePlan, smeltSource, animalSource, blockSources,
     qualifyingItems, requiredTool, methodKey,
 };

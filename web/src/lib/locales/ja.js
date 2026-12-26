@@ -2358,10 +2358,10 @@ export const JA = {
   "Minecraft bot": "Minecraft ボット",
   "Companions with \"Minecraft bot\" enabled (per companion, on the Companions tab) can direct a bot that joins your Minecraft world as its own player and plays for real: mining, crafting, building, following you. You give orders by voice, and your companion reacts to what happens in the world. Each command is planned by the cheaper standard model below; for big jobs (long multi-stage tasks, elaborate builds) your companion can forward a command to the hard-task model instead, which thinks much longer before acting. The bot executes model-generated scripts in your world, so use it on your own or trusted servers only.":
     "「Minecraft ボット」を有効にしたコンパニオン（Companions タブでコンパニオンごとに設定）は、あなたの Minecraft ワールドに独立したプレイヤーとして参加するボットに指示を出せます。採掘・クラフト・建築・追従を実際にプレイし、指示は声で出せて、ワールドで起きたことにはコンパニオンが反応します。各コマンドは下の安価な標準モデルが計画しますが、大きな仕事（長い多段タスクや凝った建築）はコンパニオンがハードタスク用モデルへ転送でき、そちらは行動前にじっくり考えます。ボットはモデルが生成したスクリプトをワールド内で実行するため、自分のワールドか信頼できるサーバーでのみ使用してください。",
-  "Setup: start your world and open it to LAN (Minecraft prints a new port every time), then run the sidecar on the same machine as the game (first time: npm install). Set --username to your companion's name so the character in the world is them, not a stranger:":
-    "セットアップ：ワールドを起動して LAN に公開し（Minecraft は毎回新しいポートを表示します）、ゲームと同じマシンでサイドカーを実行します（初回は npm install）。--username にはコンパニオンの名前を設定してください — ワールド内のキャラクターが見知らぬ誰かではなく、そのコンパニオン本人になります：",
-  "Requirements: Node 18+, and a Minecraft Java Edition world on a version mineflayer supports (currently up to 1.21.11).":
-    "必要環境：Node 18 以上、および mineflayer が対応するバージョンの Minecraft Java Edition ワールド（現在 1.21.11 まで）。",
+  "Setup: start your world and open it to LAN (Minecraft prints a new port every time), then run the sidecar on the same machine as the game (first time, and after every update: npm ci). Set --username to your companion's name so the character in the world is them, not a stranger:":
+    "セットアップ：ワールドを起動して LAN に公開し（Minecraft は毎回新しいポートを表示します）、ゲームと同じマシンでサイドカーを実行します（初回と更新のたびに npm ci）。--username にはコンパニオンの名前を設定してください — ワールド内のキャラクターが見知らぬ誰かではなく、そのコンパニオン本人になります：",
+  "Requirements: Node 22+, and a Minecraft Java Edition world on a version mineflayer supports (currently up to 26.1.2; the bot's README has a way to try newer ones).":
+    "必要環境：Node 22 以上、および mineflayer が対応するバージョンの Minecraft Java Edition ワールド（現在 26.1.2 まで。より新しいバージョンを試す方法はボットの README にあります）。",
   "Bot brain model (empty = %s)": "ボットの頭脳モデル（空欄 = %s）",
   "Bot brain model": "ボットの頭脳モデル",
   "the model's name on that server": "そのサーバーでのモデル名",
@@ -2837,10 +2837,10 @@ export const JA = {
   "Memory search": "記憶検索",
   "Apache-2.0, Google DeepMind. The on-device model behind meaning-based memory search.":
     "Apache-2.0、Google DeepMind。意味による記憶検索を支える端末内モデル。",
-  "MIT, Neko Ayaka and contributors. The bot's brain architecture and its pathfinder patches are ported from their Minecraft integration.":
-    "MIT、Neko Ayaka および貢献者の皆さん。ボットのブレイン構成と pathfinder パッチは、その Minecraft 連携から移植しています。",
-  "MIT, Kolby Nottingham. Where those pathfinder patches came from, plus the building designs the bot can construct.":
-    "MIT、Kolby Nottingham。上記 pathfinder パッチの出自であり、ボットが建築できる設計図の提供元です。",
+  "MIT, Neko Ayaka and contributors. The bot's brain architecture is ported from their Minecraft integration.":
+    "MIT、Neko Ayaka および貢献者の皆さん。ボットのブレイン構成は、その Minecraft 連携から移植しています。",
+  "MIT, Kolby Nottingham. The fixes to the bot's libraries, several of its skills, and the building designs it can construct.":
+    "MIT、Kolby Nottingham。ボットが使うライブラリの修正、いくつかのスキル、そしてボットが建築できる設計図の提供元です。",
   "MIT. mineflayer and friends, the bot's connection to the game.":
     "MIT。mineflayer とその関連ライブラリ。ボットとゲームをつなぎます。",
 

@@ -13,6 +13,8 @@
 *.md   text eol=lf
 *.toml text eol=lf
 *.html text eol=lf
+# patch-package compares these line by line with the LF files npm installs.
+*.patch text eol=lf
 
 # Windows batch files want CRLF.
 *.bat  text eol=crlf

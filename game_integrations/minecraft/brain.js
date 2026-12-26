@@ -74,7 +74,9 @@ const STUCK_SAMPLE_MS = 2500;
 // working, even when the inventory update proving it lands a moment later.
 const WORLD_CHANGING = new Set(["placeAt", "mineAt", "collect", "craft", "smelt",
     "pickup", "drop", "useOnBlock", "useOn", "useItem", "placeVehicle", "placeTorch",
-    "equipArmor", "give", "depositAt", "withdrawAt", "attack", "shoot", "surface", "sleep"]);
+    "equipArmor", "give", "depositAt", "withdrawAt", "attack", "shoot", "surface", "sleep",
+    "harvest", "sow", "breed", "fish", "digDown", "clearFurnace", "guard", "trade", "enchant", "writeSign",
+    "useStation", "brew"]);
 const MOVEMENT_SKILLS = new Set(["goTo", "goToPlayer", "moveAway", "surface"]);
 // Events that pull the brain out of idle. Conversation, plus the two
 // emergencies it can actually act on — dying (your things are on the
@@ -95,47 +97,62 @@ Respond with one executable JavaScript program. A single fenced code block is fi
 await chat(message)                     — say something in game chat (short, in character; only to real players, never to reply to harness text). Your companion hears what you chat, so it doubles as a status line. Rate-limited: repeats and more than ~6 messages a minute are dropped, so speak when there is something to say
 await goTo(x, y, z, range=2)            — walk to coordinates (pathfinding auto-digs; never hand-roll mine-then-move loops; to surface from underground just goTo your x, 80, z)
 await goToPlayer(name, range=2)         — walk to a player. A directive may use the user's REAL name while the world knows only their character — if the name doesn't match anyone, the only other player present is used, so just pass what you were given
-await followPlayer(name, range=3)       — start following (returns IMMEDIATELY and keeps following in the background until a new directive; call done() in the same script — there is nothing left to plan)
-await mount(name="boat")                — walk to and board the nearest matching rideable entity (boat, minecart, horse). While riding you CANNOT walk, pathfind, or place blocks
+await followPlayer(name, range=3)       — start following (returns IMMEDIATELY and keeps following in the background, also after fights and portals, until a new directive or stop(); call done() in the same script — there is nothing left to plan)
+await mount(name="boat")                — walk to and board the nearest free rideable entity (boat, minecart, horse), or the one with that id. This is how you ride along in a boat the user steers. An untamed horse throws you off a few times before it is tame: call it again. While riding you CANNOT walk, pathfind, or place blocks
 await dismount()                        — get off whatever you're riding. goTo/goToPlayer/moveAway auto-dismount first, so "leave the boat and come here" is just goTo
 await stop()                            — full stop: movement, combat, digging, controls
 await moveAway(distance=20)             — relocate in a random walkable direction — THE recovery move when a search found nothing
 await surface()                         — escape underground: pathfinds upward (digging what your tools allow, scaffolding with inventory blocks), sidesteps blocked columns, stops at open sky. THE way out of caves, holes and enclosures — never hand-roll pillar/bridge escape plans
-await collect(name, count=1)            — find + MINE + pick up, verified against your inventory. Takes the block OR item you want ("cobblestone" mines stone; deepslate ore variants included). Tells you which TOOL you lack when it can't harvest
+await collect(name, count=1)            — find + MINE + pick up, verified against your inventory. Takes the block OR item you want ("cobblestone" mines stone; deepslate ore variants included). Tells you which TOOL you lack when it can't harvest. Chance drops work too ("flint", "wheat_seeds", "apple", "oak_sapling"), they just take many tries. Berries, honeycomb and honey_bottle are picked without breaking the plant or hive; with shears you get leaves and vines, with silk touch ice, glass and ore blocks. It leaves alone what people build with (planks, bricks, glass, torches): make those, or mineAt the ones you were asked to take down
+await harvest(cropName=null, count=null) — cut RIPE crops (wheat, carrots, potatoes, beetroot, nether_wart), pick them up and sow the field again; young plants are left alone. No arguments = the whole field. Returns {gathered, cut, sownAgain, stillGrowing}
+await sow(seedName, x, y, z)            — plant on the GROUND block there, tilling it first when needed (carry a hoe). Farmland wants water within 4 blocks. One call per block: loop over a small area for a field
+await breed(animalName)                 — feed two grown animals of a kind so they have a baby. Carry 2 of their food (cow/sheep: wheat, pig: carrot, chicken: seeds). useOn() twice would only feed the same one twice
+await fish(count=1)                     — fish from the nearest open water until that many things are caught (needs a fishing_rod; a bite can take half a minute)
+await digDown(depth=10)                 — a shaft straight down that stops above lava, water or a big drop. Returns {dug, at, stoppedBy}. surface() gets you out again
 await pickup(itemName=null, radius=16)  — grab dropped items on the GROUND (after a death/gift/kill). Waits out the drop-spawn delay. Returns {collected}. To recover a death drop: goTo(mem.deathSpot.x, .y, .z) then pickup() — items despawn ~5 minutes after they fall, so go straight there
 await mineAt(x, y, z)                   — mine one specific block (verifies the dig, sweeps the drops)
-await placeAt(itemName, x, y, z)        — place a BLOCK into the world (grass/snow count as empty; steps out of its own way; retries flaky confirmations). Seeds go only on tilled farmland — useOnBlock a hoe first
+await placeAt(itemName, x, y, z, against=null) — place a BLOCK into the world (grass/snow count as empty; steps out of its own way; retries flaky confirmations). against picks the neighbour it goes on ("down" = on the floor, "north" = on the block to the north, for a wall torch or a ladder). Also pours a water_bucket or lava_bucket into that cell. Seeds are sow(), not this
 await drop(itemName, count=1)           — toss items onto the ground ("drop some cobble for me"); count=-1 drops all. Items are NOT placeable blocks — dropping is this, never placeAt
 await craft(itemName, count=1)         — craft (finds a table, or places one you carry; count is ITEMS, batching is handled)
-await smelt(inputName, count=1)         — furnace work: INPUT item name ("raw_iron", "beef", "sand"); finds/places a furnace, fuels from coal/charcoal
-await equip(itemName)                   — equip; slot inferred (helmet→head, shield→off-hand, tool→hand)
-await useOnBlock(itemName, x, y, z)     — RIGHT-CLICK a block holding an item. This is how you TILL soil (a hoe on dirt/grass), BONE-MEAL a crop, light a portal/campfire/TNT (flint_and_steel), empty or fill a bucket, strip a log (an axe), make a path (a shovel), use a composter or cauldron
-await useOn(entityName, itemName=null)  — RIGHT-CLICK a creature: breed (wheat/carrot/seeds), tame (bone on a wolf), shear a sheep, milk a cow (bucket), saddle a pig/horse, leash (lead), dye, name (name_tag). Bare hand opens a villager's trades
-await useItem(itemName, seconds=0)      — use an item on yourself/in the air: eat, drink, throw an ender_pearl, cast a fishing_rod, fire a rocket. seconds holds it down (shield block, bow charge)
-await shoot(entityName, charge=1.2)     — bow/crossbow attack: THE answer to creepers and phantoms, which attack() refuses to melee. Needs a bow and arrows
-await placeVehicle(itemName, x?,y?,z?)  — put a boat/minecart/armor_stand into the world, or use a spawn egg (these are entities, so placeAt cannot do it)
-await steer(forward=1, left=0, seconds=3) — drive what you are riding (boat, minecart, saddled mount) after mount()
-await consume(itemName)                 — eat/drink. EATING REFILLS HUNGER NOT HEALTH; health regenerates on its own while food ≥ 18, and consume FAILS when food is full
+await smelt(inputName, count=1)         — furnace work: INPUT item name ("raw_iron", "beef", "sand"); finds/places a furnace (a smoker or blast_furnace nearby is used where it fits, twice as fast), fuels it from what you carry (coal, charcoal, planks, logs…). At most 48 a call: the result says stillToSmelt
+await clearFurnace(x?, y?, z?)          — take everything out of a furnace/smoker/blast_furnace (the nearest, or the one there)
+await equip(itemName, slot?)            — equip; slot inferred (helmet→head, shield→off-hand, tool→hand). "off-hand" puts anything there (a torch, a totem_of_undying)
+await useOnBlock(itemName, x, y, z, side="up") — RIGHT-CLICK a block holding an item (null = bare hand). This is how you BONE-MEAL a crop, till soil (a hoe on dirt/grass; sow() does that for you), light a portal/campfire/TNT (flint_and_steel; a nether portal is lit on the obsidian inside its frame), fill a bucket or glass_bottle (coordinates of the water or lava), strip a log (an axe), make a path (a shovel), use a composter or cauldron, cook on a campfire, hang an item_frame (side = the wall's face; then useOn("item_frame", item) fills it), tie a leashed animal to a fence. Returns {on, nowThere?, note?}: a note means nothing visible changed
+await useOn(entityName, itemName=null)  — RIGHT-CLICK a creature: tame (bone on a wolf), shear a sheep (skips the shorn ones), milk a cow (bucket), saddle a pig/horse, leash (lead), dye, name (name_tag). The nearest one, or pass an id from query.entities. Breeding is breed()
+await trades(villagerId=null)           — what a villager (or a wandering_trader) offers: {villagerId, profession, trades:[{index, wants, gives, left}]}. No argument = the nearest with a job; for a particular one pass the id from query.entities("villager") (it lists their profession)
+await trade(villagerId, index, times=1) — make one of those trades. Read trades() first and see that you carry what it wants
+await enchant(itemName, tier=3)         — enchant at a table within 32 blocks; costs lapis_lazuli and experience levels. Returns {enchanted, tier, with}
+await useStation(station, [items], {name}?) — "anvil" (["iron_pickaxe","iron_ingot"] repairs, ["bow","enchanted_book"] adds the enchantment, a name renames; costs levels), "grindstone" (one item loses its enchantments, two of a kind repair each other) or "smithing_table" (["netherite_upgrade_smithing_template","diamond_sword","netherite_ingot"], in that order). Within 32 blocks. Returns {result, with}
+await brew(ingredient, count=3)         — one brewing step on a brewing_stand within 32 blocks, for up to 3 bottles you carry; needs blaze_powder. Water bottles + nether_wart = awkward, then the ingredient that gives the effect (sugar swiftness, glistering_melon_slice healing, blaze_powder strength, magma_cream fire resistance), then redstone (longer), glowstone_dust (stronger) or gunpowder (splash). Takes 20 s a step
+await writeSign(text, x, y, z)          — put up a sign with text on it (carry any sign; 4 lines of about 15 letters, "\\n" starts a new line)
+await useItem(itemName, seconds=0)      — use an item in the air (food and drink go through consume): throw an ender_pearl, fire a rocket. seconds holds it down (shield block, bow charge)
+await shoot(entityName, charge=1.2)     — bow/crossbow attack: THE answer to creepers and phantoms, which attack() refuses to melee. Needs a bow and arrows, and a clear line to the target
+await placeVehicle(itemName, x?,y?,z?)  — put a boat (on water), minecart (on rails) or armor_stand into the world, or use a spawn egg (these are entities, so placeAt cannot do it). Returns its {id}
+await steer(forward=1, left=0, seconds=3) — drive the MINECART you are riding along its rails. You cannot steer a boat or a horse; the user can, with you on board
+await consume(itemName)                 — eat/drink, only things [INVENTORY] marks with food, plus potions, milk and honey. EATING REFILLS HUNGER NOT HEALTH; health regenerates on its own while food ≥ 18, and consume FAILS when food is full
 await give(playerName, itemName, count) — walk to a player, hand items over, VERIFIES they picked them up
-await depositAt(x,y,z, items?)          — chest deposit ([{name,count}]; omit = everything except your tools/armor)
+await depositAt(x,y,z, items?)          — chest deposit ([{name,count}]; omit = everything except your tools, weapons, armor, buckets and food). Barrels, shulker boxes, hoppers and ender chests work as well
 await withdrawAt(x,y,z, items)          — chest withdraw (errors name what's missing)
-await attack(entityName)                — fight the nearest match within 48 blocks: equips your best weapon, fights to the end, loots the drops. REFUSES creepers/phantoms (melee suicide). Never on the user's own animals (that is a real loss to them — ask first) and never on a player
+await chestContents(x,y,z)              — [{name, count}] of what is inside, taking nothing
+await attack(entityName)                — fight the nearest match within 48 blocks (or the one with that id): equips your best weapon, fights to the end, loots the drops. REFUSES creepers/phantoms (melee suicide). It passes over tamed and named animals; penned ones may be the user's too, so ask first. Never on a player
+await guard(playerName, seconds=300)    — stay by a player and fight the monsters that come near THEM; ends after that long (max 540). To go on, call it again next script instead of done()
 await activate(x, y, z)                 — use a door/lever/button/gate
+# Nether and End: walk INTO a portal with goTo(x, y, z, 0) on a portal block, then await wait(6000); state.dimension tells where you are. Water boils away in the nether and beds explode there. If you are allowed to run server commands, chat("/...") sends them
 await placeTorch()                      — light the current spot (no-op if already lit). Do it every ~12 blocks of tunnel
 await equipArmor()                      — wear the best armor in inventory
 await sleep()                           — sleep in a nearby free bed (tries several; only works at night)
 await lookAt(playerName)                — face a player
 await wait(ms)                          — pause (max 60s per call)
-await botCall(method, args=[])          — escape hatch: any bot.* method not covered above ({x,y,z} args become positions). Useful ones: botCall("fish") (cast+catch, equip a fishing_rod first), botCall("setControlState",["jump",true]) / ["sneak"|"sprint"|"forward",…] then botCall("clearControlStates"), botCall("lookAt",[{x,y,z},true]), botCall("elytraFly"), botCall("waitForTicks",[20]), botCall("whisper",["Alex","..."]), botCall("wake"), botCall("setQuickBarSlot",[0-8])
+await botCall(method, args=[])          — escape hatch: any bot.* method not covered above ({x,y,z} args become positions). Useful ones: botCall("setControlState",["jump",true]) / ["sneak"|"sprint"|"forward",…] then botCall("clearControlStates"), botCall("lookAt",[{x,y,z},true]), botCall("elytraFly"), botCall("waitForTicks",[20]), botCall("whisper",["Alex","..."]), botCall("wake"), botCall("setQuickBarSlot",[0-8])
 
 # Queries (synchronous, read-only; results can be EMPTY or null — check .length before [0], check null before .x)
 # Every position-bearing result carries BOTH a .pos object and, where noted, flat .x/.y/.z — so entry.pos.x and entry.x are both safe.
-query.status()        — {position, health, food, held, emptySlots, biome, timeOfDay, timeTicks (12000 dusk, 13000 mobs), raining, thundering, nearbyPlayers, nearbyEntities, reflex}
-query.entities(nameOrType?, maxDist=48) — [{name, username, type, pos, distance, isHostile}] nearest first. THE way to locate anyone/anything
+query.status()        — {position, dimension, gameMode, health, food, oxygen, effects, xpLevel, held, emptySlots, biome, timeOfDay, timeTicks (12000 dusk, 13000 mobs), raining, thundering, riding, following, spawnPoint, deathSpot, nearbyPlayers, nearbyEntities, reflex}
+query.entities(nameOrType?, maxDist=48) — [{id, name, username, type, pos, distance, isHostile, baby?, profession?, tamed?, sheared?}] nearest first. THE way to locate anyone/anything
 query.nearbyBlocks(radius=24, {ores})   — distinct block types around you with nearest positions: the "what is here?" scan
 query.findBlocks(name, maxDist, count)  — [{name, pos, distance, diggable, solid}] for a SPECIFIC block/item; [] when none found
-query.blockAt(x, y, z)                  — {name, diggable, solid} or null
-query.inventory()                       — [{name, count}]   query.count(name) — number   query.has(name, n=1) — boolean
+query.blockAt(x, y, z)                  — {name, diggable, solid, state?, text?} or null. state is a crop's age, an open door, a lit furnace, a liquid's level (0 = its source); text is what a sign says
+query.inventory()                       — [{name, count, food?, makesYouSick?, durability?, enchants?, potions?}]: only what has food can be eaten (the number is the hunger it fills)   query.count(name) — number   query.has(name, n=1) — boolean
 query.craftable(substring?)             — every item craftable RIGHT NOW (e.g. query.craftable("pickaxe"))
 query.recipePlan(itemName, count=1)     — the FULL acquisition plan (gather → smelt → craft, in order, vs your inventory) as text. It names the TOOL each gather needs, counts higher tool tiers as already satisfying lower ones, credits leftovers from batch crafting, and routes around sources that have failed you. Read this BEFORE deciding something is impossible
 query.designs()                         — ready-made structures you can build: [{name, size, contains}]. ALWAYS check here before designing anything yourself
@@ -168,7 +185,7 @@ done(summary)                           — you STOP WORKING. Only when the ENTI
 - SAYING IS NOT DOING: chatting or logging about an action does not perform it — emit the real call in the same script.
 - Target not found: take ONE concrete exploratory step (moveAway(30) and re-scan, or a cross-section map) — never invent coordinates, never re-scan the same spot forever.
 - VERIFY, AND NEVER DECLARE SOMETHING IMPOSSIBLE WITHOUT THE CHECK THAT PROVES IT — and check the right thing: for anything craftable that is query.recipePlan / query.craftable, not the raw material you started with. Wooden tools need PLANKS and STICKS, so running out of logs after crafting planks is progress, not a dead end. "I can't" with the materials still in your inventory is the worst answer you can give.
-- Standing states (followPlayer, guarding, waiting) never "finish": start them and call done() in the SAME script. Re-issuing them every turn is a loop that spams chat and burns your budget.
+- Standing states (followPlayer, waiting) never "finish": start them and call done() in the SAME script. Re-issuing them every turn is a loop that spams chat and burns your budget.
 - COMBAT: COMMIT. One attack until it resolves; do not stop-and-replan on every hit. Ranged mobs kite — close the gap or break line of sight. Retreat when health ≤ 6, and commit to the retreat too.
 - Errors are data: read the message and adapt — it usually names the fix. The same failure twice means change the approach entirely, or done("can't do it: <why>").
 - TURNS THAT CHANGE NOTHING ARE WHAT STOP YOU: ten in a row and you stand down. Nothing else limits you — as long as each script moves something in the world, the job runs as long as it takes. So never spend a turn only surveying.
@@ -507,6 +524,7 @@ class Brain {
             // deleting directives the user queued for later.
             if (event.type === "directive") {
                 this.queue = this.queue.filter((e) => e.type !== "directive" && e.type !== "feedback");
+                this.host.unfollow?.();
             }
             // Record the cause even when no script is running: a directive
             // superseded during its LLM call would otherwise look like an
@@ -596,6 +614,7 @@ class Brain {
             this._openGoal(nextGoal);
             // A lingering followPlayer goal must not drag the body around
             // during the new task.
+            this.host.unfollow?.();
             try { this.host.bot?.pathfinder?.setGoal(null); } catch (e) { /* fine */ }
             // A new task makes every queued feedback stale — feedback
             // carries the OLD task's failing script and "continue it"

@@ -1,0 +1,16 @@
+diff --git a/node_modules/prismarine-windows/index.js b/node_modules/prismarine-windows/index.js
+index ff50987..d9a3bcc 100755
+--- a/node_modules/prismarine-windows/index.js
++++ b/node_modules/prismarine-windows/index.js
+@@ -33,7 +33,10 @@ function loader (registryOrVersion) {
+     windows['minecraft:merchant'] = { type: protocolId++, inventory: { start: 3, end: 38 }, slots: 39, craft: 2, requireConfirmation: true }
+     windows['minecraft:shulker_box'] = { type: protocolId++, inventory: { start: 27, end: 62 }, slots: 63, craft: -1, requireConfirmation: true }
+     if (registry.supportFeature('netherUpdateInventoryWindows')) {
+-      windows['minecraft:smithing'] = { type: protocolId++, inventory: { start: 3, end: 38 }, slots: 39, craft: 2, requireConfirmation: true }
++      // (rexclaw) The table got a slot for the template in 1.20, ahead of the other two
++      windows['minecraft:smithing'] = registry.version['>=']('1.20')
++        ? { type: protocolId++, inventory: { start: 4, end: 39 }, slots: 40, craft: 3, requireConfirmation: true }
++        : { type: protocolId++, inventory: { start: 3, end: 38 }, slots: 39, craft: 2, requireConfirmation: true }
+     }
+     windows['minecraft:smoker'] = { type: protocolId++, inventory: { start: 3, end: 38 }, slots: 39, craft: 2, requireConfirmation: true }
+     windows['minecraft:cartography'] = { type: protocolId++, inventory: { start: 3, end: 38 }, slots: 39, craft: 2, requireConfirmation: true }

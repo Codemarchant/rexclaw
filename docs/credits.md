@@ -82,8 +82,8 @@ each project.
   non-commercial use only and not covered by the MIT licence; terms in
   `server/neural_motion/models/neural_model/LICENSE-MODEL.md`.
 - Minecraft sidecar: **[Project AIRI](https://github.com/moeru-ai/airi)**
-  (MIT) for the brain architecture and pathfinder patches,
-  **[Mindcraft](https://github.com/kolbytn/mindcraft)** (MIT) for those
-  patches' origin and the building schematics, and
+  (MIT) for the brain architecture,
+  **[Mindcraft](https://github.com/mindcraft-bots/mindcraft)** (MIT) for the
+  library patches, several skills and the building schematics, and
   **[PrismarineJS](https://github.com/PrismarineJS)** (MIT) for mineflayer.
   Full provenance in `game_integrations/minecraft/README.md`.

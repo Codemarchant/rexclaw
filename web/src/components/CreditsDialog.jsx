@@ -210,12 +210,12 @@ const CREDITS = [
         items: [
             ["Project AIRI",
              "https://github.com/moeru-ai/airi",
-             "MIT, Neko Ayaka and contributors. The bot's brain architecture and its "
-             + "pathfinder patches are ported from their Minecraft integration."],
+             "MIT, Neko Ayaka and contributors. The bot's brain architecture is "
+             + "ported from their Minecraft integration."],
             ["Mindcraft",
-             "https://github.com/kolbytn/mindcraft",
-             "MIT, Kolby Nottingham. Where those pathfinder patches came from, plus "
-             + "the building designs the bot can construct."],
+             "https://github.com/mindcraft-bots/mindcraft",
+             "MIT, Kolby Nottingham. The fixes to the bot's libraries, several of "
+             + "its skills, and the building designs it can construct."],
             ["PrismarineJS",
              "https://github.com/PrismarineJS",
              "MIT. mineflayer and friends, the bot's connection to the game."],
