@@ -6234,7 +6234,12 @@ class AvatarRenderer {
     /** The eyes' size (1: as made): their bones scaled, so eyes skinned to
      *  them bulge (a cartoon double take). No eye bones, no change. */
     roamEyeScale(k) {
-        for (const name of ["leftEye", "rightEye"]) this.vrm?.humanoid?.getRawBoneNode?.(name)?.scale.setScalar(k);
+        for (const name of ["leftEye", "rightEye"]) {
+            const bone = this.vrm?.humanoid?.getRawBoneNode?.(name);
+            if (!bone) continue;
+            const made = (bone.userData.rxMadeScale ||= bone.scale.clone());
+            bone.scale.copy(made).multiplyScalar(k);
+        }
     }
 
     /** This frame of the avatar as a 2D canvas the host's CSS size (the
