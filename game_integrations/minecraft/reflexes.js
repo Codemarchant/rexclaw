@@ -21,6 +21,8 @@ const FLEE_BELOW_HEALTH = 8;       // fight back above, run below
 const FLEE_DISTANCE = 24;
 const ATTACKER_RANGE = 8;          // hostile within this of a fresh hit = the attacker
 const ENGAGE_TIMEOUT_MS = 30000;
+const FIGHT_LEASH = 16;            // a skeleton shoots from 15; further than that is a hunt
+const ARMS_LENGTH = 4;
 const TICK_MS = 2000;
 const NOTIFY_THROTTLE_MS = 30000;
 
@@ -269,6 +271,16 @@ class Reflexes {
 
     async _fight(attacker) {
         const bot = this.host.bot;
+        // Defending itself, not hunting: a spider that runs off is let go, and
+        // with the player we follow out ahead only what is right on us is fought.
+        const from = bot.entity.position.clone();
+        const leave = () => {
+            const pos = bot.entity?.position, friend = bot.players?.[this.host.following]?.entity;
+            return !pos || pos.distanceTo(from) > FIGHT_LEASH
+                || (friend?.isValid && pos.distanceTo(friend.position) > FIGHT_LEASH
+                    && pos.distanceTo(attacker.position) > ARMS_LENGTH);
+        };
+        if (leave()) return;
         this.engaged = "fight";
         this._notify(`a ${attacker.name} is on me — fighting it off`, "normal");
         // With a weapon, not with whatever mining left in hand, and the tool
@@ -282,6 +294,7 @@ class Reflexes {
             const started = Date.now();
             while (attacker.isValid && Date.now() - started < ENGAGE_TIMEOUT_MS) {
                 await new Promise((r) => setTimeout(r, 500));
+                if (bot.pvp.target !== attacker || leave()) break;
                 // Deteriorating mid-fight → switch to flee.
                 if ((bot.health ?? 20) < FLEE_BELOW_HEALTH) {
                     try { bot.pvp.stop(); } catch (e) { /* fine */ }
@@ -323,8 +336,10 @@ class Reflexes {
             }
             away = away.normalize().scaled(FLEE_DISTANCE);
             const target = bot.entity.position.plus(away);
+            // Any height: the same height is up in the air beside a slope or
+            // over water, and it built itself a pillar to get there.
             await bot.pathfinder.goto(
-                new goals.GoalNear(target.x, target.y, target.z, 3),
+                new goals.GoalNearXZ(target.x, target.z, 3),
             ).catch(() => {});   // any distance gained is a win; don't insist
         } finally {
             if (this.host.bot === bot) this.engaged = null;

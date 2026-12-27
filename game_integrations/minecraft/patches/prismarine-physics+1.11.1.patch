@@ -21,3 +21,58 @@ index d95ce7f..c00f404 100644
      if (scaffoldingId !== -1 && block.type === scaffoldingId) { return true }
  
      // Since 1.9, when a trapdoor satisfies the following conditions, it also becomes climbable:
+diff --git a/node_modules/prismarine-physics/lib/aabb.js b/node_modules/prismarine-physics/lib/aabb.js
+index 6b78f46..4deda75 100644
+--- a/node_modules/prismarine-physics/lib/aabb.js
++++ b/node_modules/prismarine-physics/lib/aabb.js
+@@ -1,3 +1,8 @@
++// (rexclaw) The tolerance the game itself collides with (VoxelShape.collideX). Against a wall face at 2 a player
++// stands at 2.3, and 2.3 - 0.3 is 1.9999999999999998: without it that wall was already behind them, the bot
++// walked into it, and the server put it back every tick for as long as it wanted to go that way.
++const EPSILON = 1e-7
++
+ class AABB {
+   constructor (x0, y0, z0, x1, y1, z1) {
+     this.minX = x0
+@@ -65,10 +70,10 @@ class AABB {
+   }
+ 
+   computeOffsetX (other, offsetX) {
+-    if (other.maxY > this.minY && other.minY < this.maxY && other.maxZ > this.minZ && other.minZ < this.maxZ) {
+-      if (offsetX > 0.0 && other.maxX <= this.minX) {
++    if (other.maxY - EPSILON > this.minY && other.minY + EPSILON < this.maxY && other.maxZ - EPSILON > this.minZ && other.minZ + EPSILON < this.maxZ) {
++      if (offsetX > 0.0 && other.maxX <= this.minX + EPSILON) {
+         offsetX = Math.min(this.minX - other.maxX, offsetX)
+-      } else if (offsetX < 0.0 && other.minX >= this.maxX) {
++      } else if (offsetX < 0.0 && other.minX >= this.maxX - EPSILON) {
+         offsetX = Math.max(this.maxX - other.minX, offsetX)
+       }
+     }
+@@ -76,10 +81,10 @@ class AABB {
+   }
+ 
+   computeOffsetY (other, offsetY) {
+-    if (other.maxX > this.minX && other.minX < this.maxX && other.maxZ > this.minZ && other.minZ < this.maxZ) {
+-      if (offsetY > 0.0 && other.maxY <= this.minY) {
++    if (other.maxX - EPSILON > this.minX && other.minX + EPSILON < this.maxX && other.maxZ - EPSILON > this.minZ && other.minZ + EPSILON < this.maxZ) {
++      if (offsetY > 0.0 && other.maxY <= this.minY + EPSILON) {
+         offsetY = Math.min(this.minY - other.maxY, offsetY)
+-      } else if (offsetY < 0.0 && other.minY >= this.maxY) {
++      } else if (offsetY < 0.0 && other.minY >= this.maxY - EPSILON) {
+         offsetY = Math.max(this.maxY - other.minY, offsetY)
+       }
+     }
+@@ -87,10 +92,10 @@ class AABB {
+   }
+ 
+   computeOffsetZ (other, offsetZ) {
+-    if (other.maxX > this.minX && other.minX < this.maxX && other.maxY > this.minY && other.minY < this.maxY) {
+-      if (offsetZ > 0.0 && other.maxZ <= this.minZ) {
++    if (other.maxX - EPSILON > this.minX && other.minX + EPSILON < this.maxX && other.maxY - EPSILON > this.minY && other.minY + EPSILON < this.maxY) {
++      if (offsetZ > 0.0 && other.maxZ <= this.minZ + EPSILON) {
+         offsetZ = Math.min(this.minZ - other.maxZ, offsetZ)
+-      } else if (offsetZ < 0.0 && other.minZ >= this.maxZ) {
++      } else if (offsetZ < 0.0 && other.minZ >= this.maxZ - EPSILON) {
+         offsetZ = Math.max(this.maxZ - other.minZ, offsetZ)
+       }
+     }

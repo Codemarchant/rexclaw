@@ -1756,28 +1756,74 @@ function buildRuntime(host, ctl, io) {
             const def = itemByName(host, itemName);
             const wanted = Math.min(Math.max(1, count | 0), INVENTORY_MAX);
             let table = null;
-            /** What the cheapest recipe still lacks, in words. */
-            const lacking = () => {
+            // First, or what a broken-off craft left in the grid is not counted.
+            await bot._clearInventoryGrid?.();
+            throwIfAborted(ctl);
+            const logsFor = (planks) => {
+                const wood = new RegExp(`^(stripped_)?${planks.replace(/_planks$/, "")}_(log|wood|stem|hyphae|block)$`);
+                return bot.inventory.items().filter((i) => wood.test(i.name)).reduce((n, i) => n + i.count, 0);
+            };
+            /** What one more craft still lacks, by the recipe closest to it.
+             *  Every wood is as good as the next: the one carried goes first. */
+            const shortage = () => {
                 let best = null;
                 for (const recipe of bot.recipesAll?.(def.id, null, true) || []) {
                     const short = {};
-                    let total = 0;
+                    let total = 0, wood = 0, woodFits = true;
                     for (const d of recipe.delta || []) {
                         const name = bot.registry.items[d.id]?.name;
                         const missing = d.count < 0 && name ? -d.count - countHeld(bot, name) : 0;
                         if (missing > 0) { short[name] = missing; total += missing; }
+                        if (d.count < 0 && name?.endsWith("_planks")) {
+                            wood += countHeld(bot, name) + 4 * logsFor(name);
+                            if (missing > 4 * logsFor(name)) woodFits = false;
+                        }
                     }
-                    if (total && (!best || total < best.total)) best = { short, total };
+                    if (!total) return null;
+                    // A white bed is made of wool, not by dyeing a black bed.
+                    if (Object.keys(short).some((n) => n.endsWith("_dye"))) total += 100;
+                    const makeable = woodFits && Object.keys(short).every((n) => /_planks$|^stick$/.test(n));
+                    if (!best || (makeable !== best.makeable ? makeable
+                        : total !== best.total ? total < best.total : wood > best.wood)) best = { short, total, wood, makeable };
                 }
+                return best;
+            };
+            /** Planks and sticks are only steps on the way: make them from
+             *  the wood carried instead of failing for want of them. */
+            const makeParts = async () => {
+                for (let i = 0; i < 6; i++) {
+                    const missing = shortage();
+                    if (!missing) return true;
+                    if (!missing.makeable) return false;
+                    // Sticks first: they use up planks.
+                    const part = missing.short.stick ? "stick" : Object.keys(missing.short)[0];
+                    try { await skills.craft(part, missing.short[part]); } catch (e) { throwIfAborted(ctl); return false; }
+                }
+                return false;
+            };
+            /** What is still lacking, in words. */
+            const lacking = () => {
+                const best = shortage();
                 if (!best) return "";
+                if (!best.wood) {
+                    best.short = Object.fromEntries(Object.entries(best.short)
+                        .map(([n, c]) => [n.endsWith("_planks") ? "planks (of any one wood)" : n, c]));
+                }
                 const mixed = Object.keys(best.short).some((n) => n.endsWith("_planks"))
                     && new Set(bot.inventory.items().filter((i) => i.name.endsWith("_planks")).map((i) => i.name)).size > 1;
                 return ` (short of ${describeCounts(best.short)}${mixed ? "; the planks of one item must all be the same wood" : ""})`;
             };
+            const needsTable = !!bot.registry.recipes?.[def.id]?.length && !bot.recipesAll(def.id, null, null).length;
             let recipes = bot.recipesFor(def.id, null, 1, null);
+            if (!recipes.length && !needsTable && await makeParts()) recipes = bot.recipesFor(def.id, null, 1, null);
             if (!recipes.length) {
                 const tableDef = blockByName(host, "crafting_table");
                 table = bot.findBlock({ matching: tableDef.id, maxDistance: 32 });
+                const parts = shortage();
+                if (needsTable && !table && !invItem(bot, "crafting_table") && (!parts || parts.makeable)) {
+                    await skills.craft("crafting_table", 1).catch(() => {});
+                    throwIfAborted(ctl);
+                }
                 // Autonomy: a table in the pocket is as good as one in the
                 // world — place it instead of failing.
                 if (!table && invItem(bot, "crafting_table")) {
@@ -1788,18 +1834,26 @@ function buildRuntime(host, ctl, io) {
                     }
                 }
                 if (table) recipes = bot.recipesFor(def.id, null, 1, table);
+                if (table && !recipes.length && await makeParts()) recipes = bot.recipesFor(def.id, null, 1, table);
                 if (!recipes.length) {
                     if (!bot.registry.recipes?.[def.id]?.length) {
                         throw new Error(`${def.name} is not made on a crafting table — query.recipePlan("${def.name}") says where it comes from`);
                     }
                     const short = lacking();
+                    const tableShort = !table && needsTable;
                     throw new Error(`cannot craft ${itemName}: `
-                        + (short || !table ? "" : "missing ingredients")
-                        + (short ? `missing ingredients${short}` : "")
-                        + (table ? "" : `${short ? ", and there is" : ""} no crafting_table within 32 blocks (craft one from 4 planks, or placeAt one you carry)`));
+                        + (short || !tableShort ? `missing ingredients${short}` : "")
+                        + (!tableShort ? "" : `${short ? ", and there is" : ""} no crafting_table within 32 blocks (craft one from 4 planks, or placeAt one you carry)`));
                 }
                 if (bot.entity.position.distanceTo(table.position) > REACH_RANGE) {
-                    await gotoGoal(host, ctl, new goals.GoalNear(table.position.x, table.position.y, table.position.z, NEAR_RANGE));
+                    // What it is made of is not for building steps to the table with.
+                    const reserved = bot.reserved_blocks || (bot.reserved_blocks = new Map());
+                    for (const d of recipes[0].delta || []) {
+                        if (d.count < 0) reserved.set(bot.registry.items[d.id]?.name, Date.now() + 60000);
+                    }
+                    try {
+                        await gotoGoal(host, ctl, new goals.GoalNear(table.position.x, table.position.y, table.position.z, NEAR_RANGE));
+                    } finally { reserved.clear(); }
                 }
             }
             throwIfAborted(ctl);
@@ -1812,19 +1866,14 @@ function buildRuntime(host, ctl, io) {
             };
             const before = countHeld(bot, def.name);
             const made = () => countHeld(bot, def.name) - before;
-            // One operation at a time with a resync in between: clicks sent
-            // before the server has answered the last ones are judged
-            // against an old inventory, and from the second craft on items
-            // land in the wrong slots (mindcraft's craftRecipe).
-            //
             // bot.craft's count is CRAFT OPERATIONS, not items: sticks yield
-            // 4 per craft, so craft("stick", 4) must run ONE operation. And
-            // the recipe is chosen anew each time: when the oak runs out
+            // 4 per craft, so craft("stick", 4) must run ONE operation. One
+            // at a time, with the recipe chosen anew: when the oak runs out
             // half way, the birch goes on.
             let failure = null;
             for (let left = wanted; left > 0;) {
                 throwIfAborted(ctl);
-                const recipe = pick();
+                const recipe = pick() || (await makeParts() ? pick() : null);
                 if (!recipe) { failure = `ran out of ingredients${lacking()}`; break; }
                 // Made with no room for it, it lands on the ground. A stack
                 // that is used up makes room.
@@ -1838,10 +1887,6 @@ function buildRuntime(host, ctl, io) {
                     break;
                 }
                 left -= recipe.result?.count ?? 1;
-                if (left > 0 && bot._syncWindow) {
-                    await bounded(ctl, bot._syncWindow(bot.inventory), 2000, "inventory resync")
-                        .catch((e) => { if (e.aborted) throw e; });
-                }
             }
             // Count what arrived rather than what was clicked.
             for (let i = 0; i < 10 && made() < wanted; i++) await wait(ctl, 100);

@@ -1,8 +1,28 @@
 diff --git a/node_modules/mineflayer/lib/plugins/craft.js b/node_modules/mineflayer/lib/plugins/craft.js
-index fb2766a..0c2c635 100755
+index fb2766a..0df8e56 100644
 --- a/node_modules/mineflayer/lib/plugins/craft.js
 +++ b/node_modules/mineflayer/lib/plugins/craft.js
-@@ -40,7 +40,7 @@ function inject (bot) {
+@@ -32,15 +32,26 @@ function inject (bot) {
+         bot.closeWindow(windowCraftingTable)
+         windowCraftingTable = undefined
+       }
+-      throw new Error(err)
++      await clearInventoryGrid().catch(() => {})
++      throw err
+     }
+   }
+ 
++  // (rexclaw) What a craft that broke off left in the inventory's own grid or on the cursor is not in the bag for
++  // anything that counts it, and it spoils the next craft. Closing the inventory makes the server hand it back.
++  async function clearInventoryGrid () {
++    if (!bot.supportFeature('stateIdUsed') || bot.currentWindow) return
++    await bot._syncWindow(bot.inventory)
++    if (!bot.inventory.selectedItem && !bot.inventory.slots.slice(1, 5).some(Boolean)) return
++    bot._client.write('close_window', { windowId: 0 })
++    await bot._syncWindow(bot.inventory)
++  }
++
+   async function craftOnce (recipe, craftingTable) {
      if (craftingTable) {
        if (!windowCraftingTable) {
          bot.activateBlock(craftingTable)
@@ -11,8 +31,39 @@ index fb2766a..0c2c635 100755
          windowCraftingTable = window
        }
        if (!windowCraftingTable.type.startsWith('minecraft:crafting')) {
+@@ -134,10 +145,18 @@ function inject (bot) {
+ 
+       async function grabResult () {
+         assert.strictEqual(window.selectedItem, null)
+-        // Causes a double-emit on 1.12+ --nickelpro
+-        // put the recipe result in the output
+-        const item = new Item(recipe.result.id, recipe.result.count, recipe.result.metadata)
+-        window.updateSlot(0, item)
++        if (bot.supportFeature('stateIdUsed')) {
++          // (rexclaw) The last click brought the server's own result: take that, and only if it is the right one
++          const offered = window.slots[0]
++          if (offered?.type !== recipe.result.id) {
++            throw new Error(`the server makes ${offered ? offered.name : 'nothing'} of these ingredients`)
++          }
++        } else {
++          // Causes a double-emit on 1.12+ --nickelpro
++          // put the recipe result in the output
++          const item = new Item(recipe.result.id, recipe.result.count, recipe.result.metadata)
++          window.updateSlot(0, item)
++        }
+         await bot.putAway(0)
+         await updateOutShape()
+       }
+@@ -241,6 +260,7 @@ function inject (bot) {
+   }
+ 
+   bot.craft = craft
++  bot._clearInventoryGrid = clearInventoryGrid
+   bot.recipesFor = recipesFor
+   bot.recipesAll = recipesAll
+ }
 diff --git a/node_modules/mineflayer/lib/plugins/digging.js b/node_modules/mineflayer/lib/plugins/digging.js
-index d9131ba..e44f414 100755
+index d9131ba..e44f414 100644
 --- a/node_modules/mineflayer/lib/plugins/digging.js
 +++ b/node_modules/mineflayer/lib/plugins/digging.js
 @@ -157,7 +157,23 @@ function inject (bot) {
@@ -79,7 +130,7 @@ index d9131ba..e44f414 100755
      return block.digTime(
        type,
 diff --git a/node_modules/mineflayer/lib/plugins/inventory.js b/node_modules/mineflayer/lib/plugins/inventory.js
-index ef5664b..fd0d83c 100755
+index ef5664b..c2ac344 100644
 --- a/node_modules/mineflayer/lib/plugins/inventory.js
 +++ b/node_modules/mineflayer/lib/plugins/inventory.js
 @@ -1,6 +1,6 @@
@@ -90,22 +141,38 @@ index ef5664b..fd0d83c 100755
  const { toNotchianYaw, toNotchianPitch } = require('../conversions')
  
  module.exports = inject
-@@ -30,9 +30,12 @@ function inject (bot, { hideErrors }) {
+@@ -30,12 +30,25 @@ function inject (bot, { hideErrors }) {
    let eatingTask = createDoneTask()
  
    let nextActionNumber = 0 // < 1.17
 -  let stateId = -1
-+  // Each window has its own state id, like in the vanilla client. With one shared id, the player inventory's
-+  // updates that keep arriving while a crafting table or chest is open replaced the open window's id, every click
-+  // in it went out with the wrong one, and the server answered each with a full resync that undid the clicks after it.
-+  const stateIds = {}
-   if (bot.supportFeature('stateIdUsed')) {
+-  if (bot.supportFeature('stateIdUsed')) {
 -    const listener = packet => { stateId = packet.stateId }
-+    const listener = packet => { if (packet.windowId >= 0) stateIds[packet.windowId] = packet.stateId }
-     bot._client.on('window_items', listener)
-     bot._client.on('set_slot', listener)
+-    bot._client.on('window_items', listener)
+-    bot._client.on('set_slot', listener)
++  // (rexclaw) On 1.17.1+ a click is answered in pieces: placing one ingredient sends the new craft result, taking
++  // the result sends it again for every ingredient used up, and a click that went out between two of those is
++  // outdated, which gets the whole window sent as it was before the clicks after it. Going on after the first piece
++  // undid our own picture of the window, and items were then taken from and put into the wrong slots. A click with an
++  // impossible stateId always gets the whole window back exactly once, so every click asks for that and waits for its
++  // own answer.
++  const unansweredClicks = []
++  function answerOf (windowId) {
++    const click = { windowId }
++    unansweredClicks.push(click)
++    const answered = new Promise(resolve => { click.answered = resolve })
++    return withTimeout(answered, WINDOW_TIMEOUT).catch(() => {
++      // Which of the later answers belongs to which click is unknown from here on
++      unansweredClicks.length = 0
++      throw new Error(`The server did not answer a click in window ${windowId}`)
++    })
    }
-@@ -374,7 +377,8 @@ function inject (bot, { hideErrors }) {
++  bot._client.on('login', () => { unansweredClicks.length = 0 })
++  bot._client.on('respawn', () => { unansweredClicks.length = 0 })
+   const windowClickQueue = []
+   let windowItems
+   // The last window we closed client-side. The server applies our
+@@ -374,7 +387,8 @@ function inject (bot, { hideErrors }) {
      }
  
      window.withdraw = async (itemType, metadata, count, nbt) => {
@@ -115,7 +182,7 @@ index ef5664b..fd0d83c 100755
          throw new Error('Unable to withdraw, Bot inventory is full.')
        }
        const options = {
-@@ -406,16 +410,34 @@ function inject (bot, { hideErrors }) {
+@@ -406,16 +420,34 @@ function inject (bot, { hideErrors }) {
      }
    }
  
@@ -152,17 +219,49 @@ index ef5664b..fd0d83c 100755
      extendWindow(window)
      return window
    }
-@@ -633,7 +655,7 @@ function inject (bot, { hideErrors }) {
+@@ -630,10 +662,12 @@ function inject (bot, { hideErrors }) {
+     }
+ 
+     // WHEN ADDING SUPPORT FOR OTHER CLICKS, MAKE SURE TO CHANGE changedSlots TO SUPPORT THEM
++    let answer
      if (bot.supportFeature('stateIdUsed')) { // 1.17.1 +
++      answer = answerOf(window.id)
        bot._client.write('window_click', {
          windowId: window.id,
 -        stateId,
-+        stateId: stateIds[window.id] ?? -1,
++        stateId: -1,
          slot,
          mouseButton,
          mode,
+@@ -673,6 +707,8 @@ function inject (bot, { hideErrors }) {
+       if (!success) {
+         throw new Error(`Server rejected transaction for clicking on slot ${slot}, on window with id ${window?.id}.`)
+       }
++    } else if (answer) {
++      await answer
+     } else {
+       await waitForWindowUpdate(window, slot)
+     }
+@@ -868,6 +904,8 @@ function inject (bot, { hideErrors }) {
+     if (packet.carriedItem !== undefined) window.selectedItem = Item.fromNotch(packet.carriedItem)
+     updateHeldItem()
+     bot.emit(`setWindowItems:${window.id}`)
++    const click = unansweredClicks.findIndex(c => c.windowId === window.id)
++    if (click !== -1) unansweredClicks.splice(click, 1)[0].answered()
+   })
+ 
+   // 1.17.1+ servers only answer a click when their record of the client is
+@@ -875,7 +913,7 @@ function inject (bot, { hideErrors }) {
+   // an impossible stateId always gets the full window state back.
+   async function syncWindow (window) {
+     if (!bot.supportFeature('stateIdUsed')) return
+-    const synced = once(bot, `setWindowItems:${window.id}`)
++    const synced = answerOf(window.id)
+     bot._client.write('window_click', {
+       windowId: window.id,
+       stateId: -1,
 diff --git a/node_modules/mineflayer/lib/plugins/villager.js b/node_modules/mineflayer/lib/plugins/villager.js
-index ce5760f..31aecb7 100755
+index ce5760f..31aecb7 100644
 --- a/node_modules/mineflayer/lib/plugins/villager.js
 +++ b/node_modules/mineflayer/lib/plugins/villager.js
 @@ -70,8 +70,9 @@ function inject (bot, { version }) {

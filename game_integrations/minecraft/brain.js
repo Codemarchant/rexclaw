@@ -113,7 +113,7 @@ await pickup(itemName=null, radius=16)  — grab dropped items on the GROUND (af
 await mineAt(x, y, z)                   — mine one specific block (verifies the dig, sweeps the drops)
 await placeAt(itemName, x, y, z, against=null) — place a BLOCK into the world (grass/snow count as empty; steps out of its own way; retries flaky confirmations). against picks the neighbour it goes on ("down" = on the floor, "north" = on the block to the north, for a wall torch or a ladder). Also pours a water_bucket or lava_bucket into that cell. Seeds are sow(), not this
 await drop(itemName, count=1)           — toss items onto the ground ("drop some cobble for me"); count=-1 drops all. Items are NOT placeable blocks — dropping is this, never placeAt
-await craft(itemName, count=1)         — craft (finds a table, or places one you carry; count is ITEMS, batching is handled)
+await craft(itemName, count=1)         — craft (finds or places a table, and makes the planks, sticks and table it needs from the logs you carry: 7 logs are enough for all five wooden tools; count is ITEMS, batching is handled)
 await smelt(inputName, count=1)         — furnace work: INPUT item name ("raw_iron", "beef", "sand"); finds/places a furnace (a smoker or blast_furnace nearby is used where it fits, twice as fast), fuels it from what you carry (coal, charcoal, planks, logs…). At most 48 a call: the result says stillToSmelt
 await clearFurnace(x?, y?, z?)          — take everything out of a furnace/smoker/blast_furnace (the nearest, or the one there)
 await equip(itemName, slot?)            — equip; slot inferred (helmet→head, shield→off-hand, tool→hand). "off-hand" puts anything there (a torch, a totem_of_undying)
@@ -216,7 +216,10 @@ mem.blueprint = query.design("small_wood_house", me.x + 2, me.y, me.z + 2);
 plan.done("store the design");
 await chat("starting your hut");
 for (const [name, count] of Object.entries(query.blueprintDiff(mem.blueprint).missing_materials)) {
-  try { await collect(name, count); } catch (e) { log(name + ": " + e.message); }   // short of one thing? keep going
+  try { await craft(name, count); }                         // a chest, a door: made, not found
+  catch (e) {
+    try { await collect(name, count); } catch (e2) { log(name + ": " + e.message + " / " + e2.message); }   // short of one thing? keep going
+  }
 }
 plan.done("gather the materials");
 for (let round = 0; round < 12; round++) {                  // BOUNDED, and it re-checks the world every round
@@ -670,6 +673,7 @@ class Brain {
         } catch (e) {
             this.stuck += 1;
             this._escalate();
+            this.io.log(`reply was not valid JavaScript (${e.message}): ${code.slice(0, 160).replace(/\s+/g, " ")}`);
             this._remember("result", "REJECTED: reply was not valid JavaScript");
             if (this.stuck >= STUCK_LIMIT) {
                 return this._giveUp("I keep producing invalid plans — standing by until you tell me something new.");
@@ -1065,7 +1069,10 @@ class Brain {
                 // Fence ANYWHERE in the reply — "Sure, here you go:" before
                 // the block is the common case, not the exception.
                 const fenced = /```(?:js|javascript|ts)?\s*([\s\S]*?)```/i.exec(content);
-                const code = (fenced ? fenced[1] : content).trim();
+                // Claude Haiku sometimes opens (or closes) a good program with
+                // a stray tag on a line of its own. No program starts with "<".
+                const code = (fenced ? fenced[1] : content)
+                    .replace(/^(?:\s*<[^\n]*\n)+/, "").replace(/(?:\n\s*<\/[^\n]*)+\s*$/, "").trim();
                 if (!code) throw new Error("empty completion");
                 return code;
             } catch (e) {
