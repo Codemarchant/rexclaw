@@ -1,0 +1,1017 @@
+// The Homework tab (components/HomeworkView.jsx, components/homework/).
+// The list follows the app's light pages; an open piece gets a room of its
+// own, each kind with its own surface.
+
+$hand: "Segoe Print", "Bradley Hand", "Chalkboard SE", "Comic Neue", cursive;
+$ink: #c81e3a;   // the marking pen
+
+@mixin glass {
+    background: rgba(48, 14, 58, 0.62);
+    border: 1px solid rgba(255, 215, 240, 0.2);
+    color: white;
+}
+
+.rx_tab_badge {
+    display: inline-block;
+    min-width: 1.2rem;
+    margin-left: 0.35rem;
+    padding: 0 0.3rem;
+    border-radius: 1rem;
+    background: $ink;
+    color: white;
+    font-size: 0.7rem;
+    line-height: 1.2rem;
+    text-align: center;
+}
+
+.hw_bar {
+    display: block;
+    height: 6px;
+    border-radius: 3px;
+    background: rgba(100, 116, 139, 0.22);
+    overflow: hidden;
+    i { display: block; height: 100%; border-radius: 3px; background: currentColor; transition: width 0.4s; }
+}
+
+// A finished piece, in a transcript.
+.o_voice_msg.o_voice_msg--homework {
+    align-self: center;
+    margin: 0.5rem auto;
+    padding: 0.25rem 0.8rem;
+    border-radius: 1rem;
+    background: rgba(34, 197, 94, 0.14);
+    color: inherit;
+    font-size: 0.85rem;
+    text-align: center;
+    .fa { color: #22a35a; }
+    &.is-skipped { background: rgba(100, 116, 139, 0.18); .fa { color: #64748b; } }
+}
+
+// ---- The list ---------------------------------------------------------------
+
+.hw_page.rx_settings { padding-bottom: 1.5rem; }
+
+.hw_empty {
+    text-align: center;
+    > .fa { font-size: 2rem; color: #94a3b8; }
+    p { margin: 0 0 1rem; color: #475569; }
+}
+
+.hw_cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: 1rem;
+    &:empty { display: none; }
+}
+
+.hw_card {
+    --kind: #2563eb;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 1.1rem 1.2rem 1.2rem;
+    border: 0;
+    border-radius: 0.75rem;
+    background: white;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    color: #111827;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: box-shadow 0.15s;
+    &:hover { box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16); }
+    &:focus-visible { outline: 3px solid #93c5fd; }
+
+    &--lines { --kind: #1f6f54; }
+    &--puzzle { --kind: #be3a72; }
+    &--quiz { --kind: #2563eb; }
+    &--unveil { --kind: #7449c4; }
+    &--rush { --kind: #c2410c; }
+
+    .hw_bar { margin-top: auto; color: var(--kind); }
+}
+.hw_card_kind { color: var(--kind); font-size: 0.8rem; font-weight: 600; }
+.hw_card_title { font-size: 1.15rem; line-height: 1.3; overflow-wrap: anywhere; }
+.hw_card_from { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; color: #475569; }
+.rx_settings .hw_card_from .rx_portrait { width: 1.8rem; height: 1.8rem; font-size: 0.9rem; }
+.hw_card_tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    em { font-style: normal; font-size: 0.75rem; padding: 0.15rem 0.5rem; border-radius: 1rem; background: #f1f5f9; color: #334155; }
+    .is-late { background: #fee2e2; color: #b91c1c; }
+    .is-prize { background: #fef3c7; color: #92400e; }
+}
+
+.hw_past {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    li { display: flex; align-items: center; gap: 0.5rem; border-top: 1px solid #e2e8f0; }
+    li:first-child { border-top: 0; }
+    li > button:first-child {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.6rem 0;
+        border: 0;
+        background: none;
+        font: inherit;
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
+        &:disabled { cursor: default; opacity: 0.6; }
+    }
+}
+.hw_past_title {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    small { color: #64748b; }
+}
+
+.hw_stamp {
+    display: inline-flex;
+    flex-direction: column;
+    max-width: 20rem;
+    padding: 0.4rem 1rem 0.5rem;
+    border: 3px solid $ink;
+    border-radius: 0.6rem;
+    color: $ink;
+    font-family: $hand;
+    line-height: 1.35;
+    transform: rotate(-4deg);
+    b { font-size: 1.9rem; line-height: 1.2; }
+    &--small { border-width: 2px; padding: 0 0.6rem; b { font-size: 1rem; line-height: 1.6; } }
+}
+
+// ---- An open piece ----------------------------------------------------------
+
+.hw_play {
+    height: 100%;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    background:
+        linear-gradient(rgba(24, 6, 36, 0.35), rgba(24, 6, 36, 0.62)),
+        url("../components/homework/assets/backdrop.webp") center / cover #21133a;
+    color: #e8edf5;
+
+    // Portrait boxes are styled inside .rx_settings only.
+    .rx_portrait {
+        flex: 0 0 auto;
+        width: 3.5rem;
+        height: 3.5rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 22%;
+        overflow: hidden;
+        background: rgba(255, 255, 255, 0.12);
+        font-size: 1.6rem;
+        img { width: 100%; height: 100%; object-fit: cover; }
+    }
+}
+
+.hw_play_head {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.9rem 1.25rem;
+    h1 { flex: 1; min-width: 0; margin: 0; font-size: 1.15rem; text-align: center; overflow-wrap: anywhere; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6); }
+    .btn { background: rgba(255, 255, 255, 0.14); color: white; }
+}
+
+.hw_play_body {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "says says" "main prize";
+    grid-template-rows: auto 1fr;
+    gap: 1.25rem 1.75rem;
+    width: 100%;
+    max-width: 1060px;
+    margin: 0 auto;
+    padding: 0.25rem 1.25rem 2rem;
+}
+.hw_play_main { grid-area: main; min-width: 0; }
+.hw_hint { margin: 0.75rem 0 0; font-size: 0.85rem; opacity: 0.75; text-align: center; }
+
+.hw_says {
+    grid-area: says;
+    display: flex;
+    gap: 0.9rem;
+    align-items: flex-start;
+}
+.hw_says_lines {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.4rem;
+    min-height: 3.5rem;
+    p {
+        margin: 0;
+        max-width: 42rem;
+        padding: 0.6rem 0.95rem;
+        border-radius: 0.3rem 1rem 1rem;
+        background: white;
+        color: #111827;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        animation: hw_in 0.25s ease-out;
+    }
+    .btn-link { color: inherit; padding-left: 0; }
+}
+.hw_says_typing {
+    display: flex;
+    gap: 0.3rem;
+    i { width: 7px; height: 7px; border-radius: 50%; background: #64748b; animation: hw_typing 1.1s infinite; }
+    i:nth-child(2) { animation-delay: 0.15s; }
+    i:nth-child(3) { animation-delay: 0.3s; }
+}
+@keyframes hw_in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes hw_typing { 0%, 60%, 100% { opacity: 0.3; } 30% { opacity: 1; } }
+
+.hw_prize {
+    grid-area: prize;
+    width: 11rem;
+    text-align: center;
+    font-size: 0.85rem;
+    figure { position: relative; margin: 0; }
+    figure img { width: 100%; display: block; border-radius: 0.6rem; image-rendering: pixelated; }
+    figure .fa {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        font-size: 2rem;
+        color: white;
+        text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6);
+    }
+    p { opacity: 0.8; }
+    .hw_envelope { margin-top: 0.75rem; }
+}
+.hw_envelope {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.8rem 1.4rem;
+    border: 0;
+    border-radius: 0.4rem;
+    background: #f5e9d0;
+    color: $ink;
+    font: inherit;
+    font-size: 1rem;
+    &.is-ready { cursor: pointer; font-weight: 600; &:hover { background: white; } }
+}
+
+// Lines: the chalkboard.
+.hw_board {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    height: min(var(--board-h), 38rem);
+    min-height: 17rem;
+    padding: 1.5rem 1.75rem 1rem;
+    border-radius: 0.5rem;
+    background:
+        radial-gradient(ellipse at 30% 20%, rgba(255, 255, 255, 0.09), transparent 55%),
+        radial-gradient(ellipse at 80% 85%, rgba(255, 255, 255, 0.06), transparent 50%),
+        #23463a;
+    // The same gold frame as the unveiling's.
+    box-shadow: 0 0 0 4px #c98a2e, 0 0 0 6px #ffe9a3, 0 0 0 9px rgba(30, 6, 30, 0.8), 0 18px 60px rgba(10, 0, 20, 0.7),
+        inset 0 0 60px rgba(0, 0, 0, 0.45);
+    color: #f2f5ee;
+    font-family: $hand;
+    font-size: clamp(1.05rem, 2vw, 1.45rem);
+    line-height: 1.7;
+    cursor: text;
+    overflow: hidden;
+}
+.hw_board_lines {
+    // Fills from the top; once full, the oldest lines go and the one being
+    // written stays in sight.
+    flex: 0 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    overflow: hidden;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    opacity: 0.6;
+    li { transform: rotate(var(--tilt)); transform-origin: left; overflow-wrap: anywhere; }
+    b { font-weight: 400; opacity: 0.6; }
+}
+.hw_board_now {
+    flex: none;
+    position: relative;
+    p { margin: 0.25rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    span { opacity: 0.35; }
+    .is-next { box-shadow: inset 0 -3px 0 #ffd66b; opacity: 0.6; }
+    .is-right { opacity: 1; }
+    .is-wrong { opacity: 1; color: #ff9c8f; text-decoration: underline; }
+    // The typing goes into a real field, laid over the chalk and unseen, so
+    // phones bring their keyboard up and input methods work.
+    input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
+    &.is-wiped { animation: hw_wipe 0.35s; }
+}
+@keyframes hw_wipe {
+    0% { transform: translateX(0); opacity: 0.2; }
+    30% { transform: translateX(-8px); }
+    60% { transform: translateX(7px); }
+}
+.hw_board_rule {
+    flex: none;
+    margin: auto 0 0;
+    padding-top: 0.75rem;
+    font-family: system-ui, sans-serif;
+    font-size: 0.8rem;
+    opacity: 0.7;
+}
+
+// While it is open: the companion on the left, the activity on the right,
+// everything that sparkles on one canvas over both.
+.hw_play_body--game {
+    max-width: 1500px;
+    grid-template-areas: "main prize";
+    grid-template-rows: 1fr;
+    padding-bottom: 1rem;
+    .hw_prize {
+        align-self: center;
+        width: 9.5rem;
+        padding: 0.8rem;
+        border-radius: 1rem;
+        @include glass;
+    }
+}
+.hw_game {
+    // As wide as the room left under the meters and over the gifts allows.
+    --board-h: calc(100vh - 17rem);
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(13rem, 27rem) minmax(0, auto);
+    justify-content: center;
+    gap: 1.25rem;
+    height: 100%;
+    user-select: none;
+}
+.hw_game--unveil { --board-h: calc(100vh - 16.5rem); }
+// Words need a width of their own, where the boards bring theirs.
+.hw_game.hw_game--study {
+    grid-template-columns: minmax(13rem, 24rem) minmax(0, 46rem);
+    // From the top: a quiz answer adds to the panel, which must not jump.
+    .hw_game_main { justify-content: flex-start; }
+}
+.hw_fx { position: absolute; inset: 0; z-index: 5; width: 100%; height: 100%; pointer-events: none; }
+.hw_icon { width: 1.4em; height: 1.4em; vertical-align: middle; }
+// The spirit's angry face, the second of four in its picture.
+.hw_imp { display: inline-block; background: url("../components/homework/assets/imp.webp") 33.33% 0 / 400% 100%; }
+.hw_face { border-radius: 50%; object-fit: cover; }
+.hw_charms { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; }
+
+.hw_companion {
+    position: relative;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 8.5rem);
+    min-height: 26rem;
+}
+.hw_companion_says {
+    // Over their legs, never their face.
+    position: absolute;
+    z-index: 2;
+    bottom: 4.2rem;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    p {
+        position: relative;
+        margin: 0;
+        max-width: 22rem;
+        max-height: 9rem;
+        overflow: auto;
+        padding: 0.6rem 1rem;
+        border-radius: 1.1rem;
+        background: rgba(255, 255, 255, 0.95);
+        color: #3a1130;
+        line-height: 1.4;
+        box-shadow: 0 6px 24px rgba(20, 0, 30, 0.4);
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        pointer-events: auto;
+        animation: hw_say 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
+    }
+}
+@keyframes hw_say { from { opacity: 0; transform: translateY(12px) scale(0.85); } }
+.hw_companion_body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    place-items: center;
+    .o_voice_avatar_canvas {
+        // The night behind the board is their backdrop too.
+        background: none !important;
+        filter: drop-shadow(0 12px 26px rgba(10, 0, 20, 0.55));
+    }
+    > .rx_portrait { width: min(15rem, 80%); height: auto; aspect-ratio: 1; border-radius: 1.5rem; font-size: 4rem; box-shadow: 0 12px 40px rgba(10, 0, 20, 0.5); }
+}
+.hw_companion_foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem 0.7rem;
+    align-self: center;
+    padding: 0.45rem 1.1rem;
+    border-radius: 2rem;
+    @include glass;
+}
+.hw_wish {
+    display: grid;
+    grid-template-columns: repeat(3, auto);
+    align-items: center;
+    gap: 0 0.4rem;
+    .hw_icon { width: 1.9rem; height: 1.9rem; }
+    b { font-variant-numeric: tabular-nums; }
+    .hw_tube { grid-column: 1 / -1; height: 5px; margin-top: 0.2rem; }
+    animation: hw_say 0.4s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+.hw_lives img, .hw_meter--spark img {
+    width: 1.35rem;
+    height: 1.35rem;
+    opacity: 0.28;
+    filter: grayscale(0.9);
+    transition: opacity 0.25s, filter 0.25s, transform 0.25s cubic-bezier(0.3, 2, 0.5, 1);
+    &.is-lit { opacity: 1; filter: drop-shadow(0 0 5px rgba(255, 74, 110, 0.8)); transform: scale(1.12); }
+}
+.hw_lives img { width: 1.9rem; height: 1.9rem; }
+
+.hw_game_main {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.7rem;
+    min-width: 0;
+}
+.hw_meters {
+    display: flex;
+    align-items: stretch;
+    gap: 0.6rem;
+}
+.hw_meter {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.25rem;
+    padding: 0.45rem 0.9rem;
+    border-radius: 0.9rem;
+    font-size: 0.85rem;
+    @include glass;
+    strong { display: inline-block; font-size: 1.5rem; line-height: 1.1; font-variant-numeric: tabular-nums; animation: hw_bump 0.25s; }
+    &--score { flex: 1; min-width: 0; color: #ffe2a0; }
+    &--spark > div { display: flex; gap: 1px; }
+    &--moves { align-items: center; min-width: 4.6rem; }
+    &.is-low strong { color: #ff8a7a; }
+}
+@keyframes hw_bump { 40% { transform: scale(1.18); } }
+.is-fever .hw_meter--spark { box-shadow: 0 0 0 2px #ff5fa2, 0 0 26px #ff2f7d; img { animation: hw_beat 0.45s infinite alternate; } }
+@keyframes hw_beat { to { transform: scale(1.35); } }
+.hw_tube {
+    height: 9px;
+    border-radius: 5px;
+    background: rgba(10, 0, 20, 0.5);
+    box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+    overflow: hidden;
+    i {
+        display: block;
+        height: 100%;
+        border-radius: 5px;
+        background: linear-gradient(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0) 45%), linear-gradient(90deg, #ff5fa2, #ffc83d);
+        transition: width 0.45s cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+}
+
+.hw_board_wrap {
+    position: relative;
+    height: min(var(--board-h), 52rem);
+    min-height: 17rem;
+    max-width: 100%;
+    margin: 0 auto;
+}
+.hw_canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+    cursor: grab;
+    &:active { cursor: grabbing; }
+}
+.hw_veil {
+    border-radius: 0.5rem;
+    box-shadow: 0 0 0 4px #c98a2e, 0 0 0 6px #ffe9a3, 0 0 0 9px rgba(30, 6, 30, 0.8), 0 18px 60px rgba(10, 0, 20, 0.7);
+    overflow: hidden;
+    > img, > video { width: 100%; height: 100%; display: block; object-fit: fill; }
+    .hw_canvas { cursor: crosshair; }
+}
+.hw_over {
+    position: absolute;
+    inset: 0;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    border-radius: 1rem;
+    background: rgba(20, 4, 30, 0.78);
+    animation: hw_in 0.4s;
+    h2, p { margin: 0; }
+    .btn { margin-top: 0.8rem; }
+}
+.hw_won {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    font-size: clamp(2.2rem, 6vw, 4.5rem);
+    text-align: center;
+    color: #fff3c9;
+    text-shadow: 0 0 30px #ff5fa2, 0 4px 0 #7d1650, 0 8px 30px rgba(0, 0, 0, 0.7);
+    pointer-events: none;
+    animation: hw_say 0.6s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+
+.hw_gifts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem 0.7rem;
+    .btn { background: rgba(255, 255, 255, 0.14); color: white; }
+}
+.hw_moonlight {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    width: 9rem;
+    .hw_icon { width: 1.9rem; height: 1.9rem; flex: none; }
+    .hw_tube { flex: 1; i { background: linear-gradient(rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0) 45%), linear-gradient(90deg, #8d6bff, #e6c9ff); } }
+}
+.hw_gift {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: center;
+    gap: 0 0.5rem;
+    padding: 0.25rem 0.8rem 0.25rem 0.35rem;
+    border: 0;
+    border-radius: 0.9rem;
+    font: inherit;
+    font-size: 0.82rem;
+    line-height: 1.25;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+    @include glass;
+    transition: transform 0.15s, box-shadow 0.15s;
+    > img { grid-row: 1 / 3; width: 2.7rem; height: 2.7rem; }
+    small { opacity: 0.85; }
+    &:hover:not(:disabled) { transform: translateY(-3px); }
+    &:not(:disabled) { box-shadow: 0 0 0 1.5px #ffd98a, 0 0 18px rgba(255, 200, 90, 0.45); }
+    &:disabled { cursor: default; > img { filter: grayscale(0.75) brightness(0.75); } }
+    &.is-on { box-shadow: 0 0 0 2px #ff9ac6, 0 0 22px #ff5fa2; > img { filter: none; } }
+    &:focus-visible { outline: 3px solid white; }
+}
+.hw_sound {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    input { width: 5rem; accent-color: #ff9ac6; }
+    .btn {
+        position: relative;
+        width: 2.2rem;
+        justify-content: center;
+        &.is-off i { opacity: 0.45; }
+        &.is-off::after { content: ""; position: absolute; left: 22%; right: 22%; top: calc(50% - 1px); height: 2px; background: #ff8fa8; transform: rotate(-45deg); }
+    }
+}
+.hw_howto {
+    background: rgba(20, 4, 30, 0.88);
+    overflow: auto;
+    padding: 1rem;
+    ul {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+        gap: 0.5rem 1.2rem;
+        width: 100%;
+        max-width: 34rem;
+        margin: auto 0 0;
+        padding: 0;
+        list-style: none;
+        font-size: 0.95rem;
+        line-height: 1.4;
+    }
+    .is-wide { grid-column: 1 / -1; }
+    .hw_mode { text-align: center; strong { display: block; font-size: 1.5rem; color: #ffd98a; } }
+    .btn { margin-bottom: auto; min-width: 9rem; justify-content: center; }
+}
+.rx_checks { display: flex; flex-wrap: wrap; gap: 0 1.4rem; }
+.hw_switch { display: inline-flex; align-items: center; gap: 0.45rem; cursor: pointer; font-size: 0.9rem; input { accent-color: #ff9ac6; } }
+.hw_skipped { text-align: center; opacity: 0.75; }
+
+// Heart Rush: the whole page is the way, and what there is to know lies over it.
+.hw_game.hw_game--rush { grid-template-columns: minmax(0, 1fr); }
+.hw_rush {
+    position: relative;
+    height: calc(100vh - 8.5rem);
+    min-height: 24rem;
+    border-radius: 1rem;
+    overflow: hidden;
+    background: #3a1c5c;
+    box-shadow: 0 0 0 2px rgba(255, 200, 235, 0.35), 0 18px 60px rgba(10, 0, 20, 0.7);
+    .o_voice_avatar_canvas { position: absolute; inset: 0; width: 100%; height: 100%; background: none !important; }
+    .hw_companion_says { bottom: 1rem; left: 1rem; right: auto; max-width: min(20rem, 45%); z-index: 4; }
+    .hw_over { z-index: 7; border-radius: 0; }
+}
+.hw_rush_wait { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; }
+.hw_rush_canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hw_rush_pad { position: absolute; inset: 0; z-index: 1; touch-action: none; }
+.hw_rush_top {
+    position: absolute;
+    z-index: 4;
+    top: 0.8rem;
+    left: 0.8rem;
+    right: 0.8rem;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.7rem;
+    pointer-events: none;
+    > * { pointer-events: auto; }
+    .hw_meter { min-width: 0; }
+    .hw_meter--moves { min-width: 4.6rem; small { font-size: 0.9rem; opacity: 0.7; } }
+    .hw_meter--score { flex: 0 0 auto; margin-left: auto; align-items: flex-end; min-width: 7rem; strong { animation: none; } }
+}
+.hw_rush_powers {
+    flex: 1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    span { position: relative; }
+    img { width: 2.3rem; height: 2.3rem; display: block; filter: drop-shadow(0 2px 5px rgba(20, 0, 40, 0.6)); }
+    b { position: absolute; right: -0.1rem; bottom: -0.2rem; min-width: 1.05rem; border-radius: 1rem; background: #c2185b; color: white; font-size: 0.72rem; line-height: 1.05rem; text-align: center; }
+    .is-evolved { img { filter: drop-shadow(0 0 7px #ffd66b); } b { background: #ffd66b; color: #5b2a00; } }
+}
+// How far the next power is.
+.hw_rush_next {
+    position: absolute;
+    z-index: 4;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 7px;
+    background: rgba(48, 14, 58, 0.55);
+    i { display: block; height: 100%; background: linear-gradient(90deg, #ff5fa2, #ffd66b); box-shadow: 0 0 12px #ff9ac6; transition: width 0.15s linear; }
+}
+.hw_rush_siege {
+    flex: 0 1 auto;
+    flex-direction: row;
+    align-items: center;
+    gap: 1rem;
+    margin: 0 auto;
+    span { font-size: 1.1rem; }
+    .is-late { color: #ff9a9a; }
+}
+.hw_rush_stars { display: flex; gap: 0.2rem; i { color: rgba(255, 255, 255, 0.25); font-size: 1.4rem; } .is-lit { color: #ffd66b; text-shadow: 0 0 12px #ffb300; animation: hw_say 0.4s cubic-bezier(0.3, 1.8, 0.5, 1); } }
+.hw_rush_boss {
+    flex: 1;
+    max-width: 32rem;
+    margin: 0 auto;
+    text-align: center;
+    span { font-weight: 700; font-size: 1.05rem; color: #ffd0d0; overflow-wrap: anywhere; }
+    .hw_tube { height: 13px; i { background: linear-gradient(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 45%), linear-gradient(90deg, #ff2f4f, #ff8a3d); transition: width 0.12s linear; } }
+    small { font-size: 0.85rem; }
+    &.is-open .hw_tube i { background: linear-gradient(#fff6d0, #ffc93d); }
+    &.is-guarded .hw_tube i { filter: saturate(0.25); }
+}
+// Marks where it changes its ways (PHASES in rush_battles.js).
+.hw_rush_phases { position: relative; &::before, &::after { content: ""; position: absolute; z-index: 1; top: 0; bottom: 0; left: 33%; width: 2px; background: #3b0f2e; } &::after { left: 66%; } }
+.hw_rush_banner {
+    position: absolute;
+    z-index: 4;
+    top: 13%;
+    left: 0;
+    right: 0;
+    text-align: center;
+    pointer-events: none;
+    animation: hw_say 0.45s cubic-bezier(0.3, 1.8, 0.5, 1);
+    h2, p { margin: 0; padding: 0 1rem; overflow-wrap: anywhere; }
+    h2 { font-size: clamp(1.8rem, 5vw, 2.9rem); line-height: 1.1; color: #fff3c9; text-shadow: 0 0 26px #ff5fa2, 0 3px 0 #7d1650, 0 6px 24px rgba(0, 0, 0, 0.7); }
+    p { font-size: clamp(1rem, 2vw, 1.4rem); text-shadow: 0 2px 10px #1c0530, 0 0 3px #1c0530; }
+    // What a boss is up to: under its health, small enough to see it by.
+    &.is-tip img { width: 1.7rem; height: 1.7rem; margin: -0.3rem 0.4rem -0.3rem -0.4rem; vertical-align: middle; }
+    &.is-tip p { display: inline-block; padding: 0.3rem 1rem; border-radius: 2rem; background: rgba(48, 8, 40, 0.8); color: #fff3c9; font-size: 1.15rem; font-weight: 700; }
+    &.is-boss h2 { color: #ffd9c9; text-shadow: 0 0 30px #ff1f3f, 0 3px 0 #6d0a22, 0 6px 24px rgba(0, 0, 0, 0.8); }
+    &.is-mine h2 { color: white; text-shadow: 0 0 34px #ff2f7d, 0 0 8px #ff9ac6, 0 3px 0 #a8175c; }
+}
+.hw_rush_special {
+    position: absolute;
+    z-index: 4;
+    right: 1rem;
+    bottom: 1rem;
+    display: grid;
+    place-items: center;
+    width: 6.2rem;
+    height: 6.2rem;
+    padding: 0.35rem;
+    border: 0;
+    border-radius: 50%;
+    color: white;
+    font: inherit;
+    font-size: 0.64rem;
+    font-weight: 700;
+    line-height: 1.1;
+    background: radial-gradient(circle, rgba(48, 14, 58, 0.92) 61%, transparent 62%), conic-gradient(#ff5fa2 var(--full), rgba(255, 255, 255, 0.2) 0);
+    img { width: 2.4rem; height: 2.4rem; margin-bottom: -0.5rem; filter: grayscale(0.7) brightness(0.8); }
+    span { max-width: 88%; max-height: 2.2em; overflow: hidden; overflow-wrap: anywhere; }
+    &.is-ready {
+        cursor: pointer;
+        box-shadow: 0 0 34px #ff2f7d;
+        animation: hw_rush_ready 0.6s infinite alternate;
+        img { filter: drop-shadow(0 0 8px #ff5fa2); }
+    }
+    &:focus-visible { outline: 3px solid white; }
+}
+.hw_rush_weapon {
+    position: absolute;
+    z-index: 3;
+    left: 1rem;
+    bottom: 3.8rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.35rem 1rem 0.35rem 0.4rem;
+    border-radius: 1rem;
+    background: rgba(48, 20, 8, 0.82);
+    box-shadow: 0 0 0 2px #ffd66b, 0 0 24px rgba(255, 180, 60, 0.45);
+    color: white;
+    font-weight: 700;
+    pointer-events: none;
+    animation: hw_say 0.4s cubic-bezier(0.3, 1.8, 0.5, 1);
+    > img { width: 3.2rem; height: 3.2rem; }
+    i { display: block; width: 7.5rem; height: 0.45rem; margin-top: 0.25rem; border-radius: 1rem; background: rgba(255, 255, 255, 0.2); overflow: hidden; }
+    b { display: block; height: 100%; background: linear-gradient(90deg, #ff9a3d, #ffd66b); transition: width 0.12s linear; }
+}
+.hw_rush_raid { right: 8rem; background: radial-gradient(circle, rgba(58, 34, 14, 0.92) 61%, transparent 62%), conic-gradient(#ffb04a var(--full), rgba(255, 255, 255, 0.2) 0); &.is-ready { box-shadow: 0 0 34px #ff8a2f; } }
+@keyframes hw_rush_ready { to { transform: scale(1.07); } }
+.hw_rush_cards {
+    position: absolute;
+    z-index: 4;
+    top: 0;
+    bottom: 0;
+    right: 4%;
+    width: min(26rem, 52%);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.8rem;
+    h2, p { margin: 0; text-shadow: 0 2px 12px #1c0530, 0 0 4px #1c0530; }
+    h2 { font-size: 2rem; small { font-size: 1rem; opacity: 0.85; } }
+    .btn { justify-content: center; }
+    .btn:not(.btn-primary) { background: rgba(48, 14, 58, 0.75); color: white; }
+    // In the middle of a level the squad stands where it was: in a row above it.
+    &.is-mid {
+        inset: 14% 4% auto;
+        width: auto;
+        max-width: 62rem;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        h2 { grid-column: 1 / -1; text-align: center; }
+    }
+}
+// Over the game: what they won.
+.hw_rush_prize {
+    justify-content: flex-start;
+    gap: 0.8rem;
+    padding: 1rem;
+    overflow-y: auto;
+    h2, p { margin: 0; text-align: center; }
+    // In the middle, unless there is more of it than fits.
+    > :first-child { margin-top: auto; }
+    > :last-child { margin-bottom: auto; }
+    h2 { font-size: 2rem; }
+    .btn:not(.btn-primary) { background: rgba(255, 255, 255, 0.14); color: white; }
+}
+.hw_rush_prize .hw_done_reward { max-height: calc(100vh - 25rem); min-height: 12rem; border-radius: 0.8rem; box-shadow: 0 0 60px rgba(255, 95, 162, 0.6); }
+.hw_rush_choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.7rem; }
+.hw_rush_paused {
+    gap: 0.8rem;
+    h2, p { margin: 0; }
+    h2 { font-size: 2.4rem; }
+    .btn-lg { min-width: 14rem; justify-content: center; }
+    .btn:not(.btn-primary) { background: rgba(255, 255, 255, 0.14); color: white; }
+}
+.hw_rush kbd { padding: 0.05rem 0.4rem; border-radius: 0.3rem; background: rgba(255, 255, 255, 0.92); color: #3b0f2e; font: 700 0.7rem/1.4 system-ui, sans-serif; }
+@media (hover: none) { .hw_rush kbd { display: none; } }
+.hw_rush_coming { padding: 0.45rem 0.8rem; border-radius: 0.7rem; background: rgba(90, 10, 40, 0.72); font-size: 0.88rem; strong { color: #ffb3b3; } }
+.hw_rush_coins {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    > span { font-weight: 700; text-shadow: 0 1px 6px #1c0530; }
+    .btn { background: rgba(48, 14, 58, 0.78); color: white; b { color: #ffd66b; } &:disabled { opacity: 0.45; } }
+}
+.hw_rush_card.is-rare { background: linear-gradient(120deg, #3a1068, #7a1a8f); color: white; box-shadow: 0 0 0 3px #ffd66b, 0 10px 30px rgba(120, 20, 200, 0.6); }
+.hw_rush_powers em { align-self: center; padding: 0.15rem 0.6rem; border-radius: 1rem; background: rgba(150, 10, 40, 0.8); font: 700 0.8rem/1.4 system-ui, sans-serif; }
+.hw_rush_boss.is-rage { box-shadow: 0 0 0 3px #ff2f45, 0 0 24px #ff2f45; }
+.hw_rush_card {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.2rem 0.9rem;
+    padding: 0.8rem 1rem 0.8rem 0.8rem;
+    border-radius: 1rem;
+    font: inherit;
+    font-size: 0.92rem;
+    line-height: 1.35;
+    text-align: left;
+    cursor: pointer;
+    @include glass;
+    background: rgba(48, 14, 58, 0.86);
+    animation: hw_rush_deal 0.45s cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+    animation-delay: calc(var(--nth) * 90ms);
+    transition: transform 0.15s, box-shadow 0.15s;
+    > img { grid-row: 1 / 3; width: 4.2rem; height: 4.2rem; }
+    strong { display: block; font-size: 1.15rem; }
+    i { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; font-style: normal; font-weight: 700; color: #ffd66b; }
+    small { margin-left: 0.4rem; font-size: 0.8rem; img { width: 1.4rem; height: 1.4rem; vertical-align: middle; &.is-missing { filter: grayscale(1); opacity: 0.6; } } }
+    &.is-evolution { background: linear-gradient(120deg, rgba(120, 52, 10, 0.94), rgba(90, 14, 78, 0.94)); box-shadow: 0 0 0 2px #ffd66b, 0 0 34px rgba(255, 200, 80, 0.7); }
+    u { width: 1.1rem; height: 0.35rem; border-radius: 1rem; background: rgba(255, 255, 255, 0.22); &.is-lit { background: #ffd66b; } }
+    em { position: absolute; top: -0.7rem; right: 0.8rem; padding: 0.1rem 0.7rem; border-radius: 1rem; background: #ff5fa2; font-style: normal; font-size: 0.78rem; font-weight: 700; }
+    &.is-pick { box-shadow: 0 0 0 2px #ff5fa2, 0 0 26px rgba(255, 47, 125, 0.6); }
+    &:hover, &:focus-visible { transform: translateX(-6px); box-shadow: 0 0 0 2px #ffd98a, 0 0 26px rgba(255, 200, 90, 0.55); outline: 0; }
+}
+@keyframes hw_rush_deal { from { opacity: 0; transform: translateX(60px) rotate(3deg); } }
+.hw_rush_foot {
+    position: absolute;
+    z-index: 4;
+    bottom: 0.8rem;
+    left: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    opacity: 0.75;
+    &:hover, &:focus-within { opacity: 1; }
+    .btn { background: rgba(48, 14, 58, 0.62); color: white; }
+}
+
+// Quiz.
+.hw_quiz {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.1rem;
+    padding: 1.6rem;
+    border-radius: 1.2rem;
+    @include glass;
+    box-shadow: 0 18px 60px rgba(10, 0, 20, 0.55);
+}
+.hw_quiz_dots {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    i { width: 11px; height: 11px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); }
+    .is-right { background: #4ade80; }
+    .is-wrong { background: #f87171; }
+    .is-now { outline: 2px solid white; outline-offset: 2px; }
+}
+.hw_quiz_question { margin: 0; font-size: 1.4rem; line-height: 1.4; text-align: center; overflow-wrap: anywhere; animation: hw_in 0.35s ease-out; }
+.hw_quiz_options {
+    display: grid;
+    gap: 0.6rem;
+    width: 100%;
+    button {
+        padding: 0.85rem 1.1rem;
+        border: 2px solid transparent;
+        border-radius: 0.6rem;
+        background: white;
+        color: #111827;
+        font: inherit;
+        font-size: 1.05rem;
+        text-align: left;
+        overflow-wrap: anywhere;
+        cursor: pointer;
+        &:hover:not(:disabled) { border-color: #93c5fd; }
+        &:focus-visible { outline: 3px solid #93c5fd; }
+        &:disabled { cursor: default; color: #64748b; }
+        &.is-right { background: #dcfce7; border-color: #22c55e; color: #14532d; }
+        &.is-wrong { background: #fee2e2; border-color: #ef4444; color: #7f1d1d; }
+    }
+}
+.hw_quiz_verdict {
+    width: 100%;
+    margin: 0;
+    padding: 0.75rem 1rem;
+    border-radius: 0.6rem;
+    background: rgba(255, 255, 255, 0.1);
+    line-height: 1.5;
+    &.is-right strong { color: #86efac; }
+    &.is-wrong strong { color: #fca5a5; }
+}
+.hw_quiz_retake { text-align: center; }
+
+// Done.
+.hw_done {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.5rem;
+}
+.hw_done_head {
+    text-align: center;
+    h2 { margin: 0; font-size: 2rem; }
+    p { margin: 0.25rem 0 1rem; opacity: 0.85; }
+}
+.hw_done_reward {
+    display: block;
+    max-width: 100%;
+    max-height: 68vh;
+    border-radius: 0.6rem;
+    animation: hw_reveal 1.8s ease-out;
+}
+@keyframes hw_reveal { from { filter: blur(38px) saturate(1.6); } }
+.hw_letter {
+    max-width: 38rem;
+    padding: 2rem 2.25rem;
+    border-radius: 0.3rem;
+    background: #fffaf0;
+    color: #2b2118;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 1.05rem;
+    line-height: 1.75;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    animation: hw_in 0.4s ease-out;
+}
+
+@media (min-width: 1200px) {
+    // The gifts stay on one row; the companion's side gives way for it.
+    .hw_game { grid-template-columns: minmax(13rem, 27rem) minmax(min-content, auto); }
+    .hw_gifts { flex-wrap: nowrap; }
+}
+// A low window: smaller cards, in place of the score (the coins are under them).
+@media (min-width: 761px) and (max-height: 800px) {
+    .hw_rush_cards:not(.is-mid) { gap: 0.7rem; h2 { font-size: 1.5rem; } }
+    .hw_rush:has(.hw_rush_cards:not(.is-mid)) .hw_meter--score { visibility: hidden; }
+    .hw_rush_cards .hw_rush_card { padding: 0.4rem 0.8rem; font-size: 0.85rem; > img { width: 3rem; height: 3rem; } }
+}
+@media (max-width: 760px) {
+    .hw_play_body { grid-template-columns: minmax(0, 1fr); grid-template-areas: "says" "main" "prize"; }
+    .hw_prize { width: auto; justify-self: center; max-width: 11rem; }
+    .hw_play_body--game { grid-template-areas: "main" "prize"; padding: 0 0.6rem 1rem; }
+    .hw_game, .hw_game.hw_game--study { grid-template-columns: minmax(0, 1fr); height: auto; }
+    .hw_companion { min-height: 0; height: 17rem; }
+    .hw_companion_body > .rx_portrait { width: 7.5rem; align-self: start; }
+    .hw_board_wrap { width: 100%; height: auto; min-height: 0; }
+    .hw_meters { flex-wrap: wrap; }
+    .hw_gift span { display: none; }
+    .hw_rush { height: calc(100vh - 9.5rem); height: calc(100dvh - 9.5rem); }
+    .hw_rush_banner { top: 24%; &.is-boss { top: 30%; } }
+    // Bars of a battle get a row of their own.
+    .hw_rush_top { flex-wrap: wrap; }
+    .hw_rush_siege, .hw_rush_boss { order: 3; flex: 1 0 100%; max-width: none; justify-content: center; }
+    .hw_rush_siege { padding-block: 0.2rem; }
+    .hw_rush .hw_companion_says { bottom: 4.5rem; left: 0.6rem; max-width: 60%; font-size: 0.85rem; }
+    .hw_rush_cards { top: auto; bottom: 0.8rem; left: 4%; width: auto; gap: 0.6rem; h2 { font-size: 1.4rem; } }
+    .hw_rush_card { padding: 0.45rem 0.8rem; font-size: 0.82rem; > img { width: 3rem; height: 3rem; } }
+    .hw_rush_cards.is-mid { inset: auto 4% 0.8rem; grid-template-columns: minmax(0, 1fr); }
+    .hw_rush_siege { gap: 0.6rem; }
+    .hw_rush_raid { right: 6.2rem; }
+    .hw_rush_special { width: 5.2rem; height: 5.2rem; right: 0.6rem; bottom: 0.6rem; font-size: 0.5rem; img { width: 1.9rem; height: 1.9rem; } }
+    .hw_rush_weapon { left: 0.6rem; bottom: 3.6rem; font-size: 0.8rem; > img { width: 2.4rem; height: 2.4rem; } i { width: 5rem; } }
+    .hw_rush_foot { left: 0.6rem; .hw_sound input { display: none; } }
+    .hw_rush_powers img { width: 1.7rem; height: 1.7rem; }
+    // The cards take the bottom of a narrow page.
+    .hw_rush:has(.hw_rush_cards) {
+        .hw_rush_foot { display: none; }
+        .hw_companion_says { bottom: auto; top: 6rem; }
+    }
+    .hw_board { height: auto; min-height: 20rem; padding: 1.1rem 1rem 0.75rem; }
+    .hw_quiz { padding: 1rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .hw_play *, .hw_card { animation: none !important; transition: none !important; }
+}

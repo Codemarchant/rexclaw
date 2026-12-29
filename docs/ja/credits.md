@@ -79,6 +79,9 @@
 - ニューラルボディモーション：モデルは © Codemarchant、非商用に限り
   無料で、MIT ライセンスの対象外です。条件は
   `server/neural_motion/models/neural_model/LICENSE-MODEL.md` に。
+- 宿題のゲーム：音楽と効果音は **[ElevenLabs](https://elevenlabs.io)**、
+  絵は Grok Imagine で制作。音楽と効果音はゲームの一部で、MIT ライセンスの
+  対象外です。
 - Minecraft サイドカー：ブレインのアーキテクチャは
   **[Project AIRI](https://github.com/moeru-ai/airi)**（MIT）、ライブラリの
   パッチ、いくつかのスキル、建築スキーマは

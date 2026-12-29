@@ -11,7 +11,7 @@ import requests
 from fastapi import APIRouter, Body, Depends, File, Form, UploadFile
 from PIL import Image
 
-from .. import affection_tools, companion_texting, delegate_tools, games, imagine_tools, local_mcp, local_tools, look_tools, lore_tools, memory_tools, minecraft_tools, openclaw_tools, plugins, screen_pointer, session_service, store, text_to_vrma, tool_cooldowns, xai_client
+from .. import affection_tools, companion_texting, delegate_tools, games, homework, imagine_tools, local_mcp, local_tools, look_tools, lore_tools, memory_tools, minecraft_tools, openclaw_tools, plugins, screen_pointer, session_service, store, text_to_vrma, tool_cooldowns, xai_client
 from ..db import FILES_DIR, get_config, utcnow
 from ..errors import AccessError, UserError, ValidationError
 from .common import db_con, resolve_agent, resolve_session
@@ -206,6 +206,11 @@ def session_tool_call(session_id: int, payload: dict = Body(default={}), con=Dep
     if tool_name in games.GAME_TOOL_NAMES:
         # Flag check lives in the executor (same {'error': ...} contract).
         return games.execute_tool(con, session, agent, tool_name, arguments, 'voice')
+    if tool_name in homework.HOMEWORK_TOOL_NAMES:
+        # Flag check lives in the executor (same {'error': ...} contract).
+        result = homework.execute_tool(con, session, agent, tool_name, arguments)
+        con.commit()
+        return result
     if tool_name == companion_texting.TEXT_COMPANION_TOOL_NAME:
         # Flag check lives in the executor (same {'error': ...} contract).
         result = companion_texting.execute_text_companion_tool(con, session, arguments)

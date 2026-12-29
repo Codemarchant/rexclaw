@@ -39,6 +39,14 @@ def parse_dt(value):
         return None
 
 
+# What a companion is told homework is for, until it is edited. The companion
+# form fills the field with the same words (web CompanionsView.jsx).
+HOMEWORK_STYLE = (
+    'Homework is yours to play with. Use it to give the user something fun to do, encourage good habits, train them, '
+    'or make them earn things: a reward, a secret or more of your affection can hang on a piece getting done. Make '
+    'each one your own, in your voice, about the two of you or whatever is going on right now. When they finish one, '
+    'live up to what you promised.')
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS config (
     id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -738,6 +746,12 @@ CREATE TABLE IF NOT EXISTS agents (
     -- play_sound_effect: voice calls — soundboard one-shots from the
     -- avatar's effects (sound_effects.py). Off unless switched on.
     enable_sound_effects INTEGER NOT NULL DEFAULT 0,
+    -- assign_homework / manage_homework (homework.py). homework_style is the
+    -- companion's own prompt text on using it; homework_off lists the types
+    -- (homework.TYPES) it is not to set, comma-separated.
+    enable_homework INTEGER NOT NULL DEFAULT 1,
+    homework_style TEXT NOT NULL DEFAULT '{HOMEWORK_STYLE}',
+    homework_off TEXT NOT NULL DEFAULT '',
     -- Extensions' tool switches (plugins.py): JSON {extension id: true}.
     extension_tools TEXT NOT NULL DEFAULT '{}',
     -- perform_song: voice calls — the companion performs a song it has learned
@@ -1234,6 +1248,52 @@ CREATE TABLE IF NOT EXISTS imagine_images (
 );
 CREATE INDEX IF NOT EXISTS idx_imagine_agent ON imagine_images (agent_id, kind, created_at DESC);
 
+-- Homework companions set the user (homework.py). `spec` is what the piece
+-- asks for, answers included, and never goes to the page as it is; `progress`
+-- is how far the user has got; `result` is how it went, once done.
+CREATE TABLE IF NOT EXISTS homework (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+    -- The conversation it was set in.
+    session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+    type TEXT NOT NULL,                      -- homework.TYPES
+    title TEXT NOT NULL,
+    instructions TEXT NOT NULL DEFAULT '',
+    difficulty TEXT NOT NULL DEFAULT 'normal',
+    state TEXT NOT NULL DEFAULT 'open',      -- open | done | skipped | cancelled
+    spec TEXT NOT NULL DEFAULT '{}',
+    progress TEXT NOT NULL DEFAULT '{}',
+    result TEXT,
+    -- The companion's note to itself, handed back when the piece is done.
+    completion_note TEXT NOT NULL DEFAULT '',
+    -- Sealed until the piece is done: a picture made when it was set, a letter.
+    reward_image_id INTEGER REFERENCES imagine_images(id) ON DELETE SET NULL,
+    reward_letter TEXT NOT NULL DEFAULT '',
+    -- The companion's marking of a finished piece.
+    grade TEXT NOT NULL DEFAULT '',
+    grade_comment TEXT NOT NULL DEFAULT '',
+    due_at TEXT,
+    created_at TEXT NOT NULL,
+    started_at TEXT,
+    completed_at TEXT,
+    -- Telling the companion it is done: NULL (nothing to tell) | pending |
+    -- told. reply_* is their answer when it came as a chat message.
+    notice TEXT,
+    reply_text TEXT,
+    reply_session_id INTEGER REFERENCES sessions(id) ON DELETE SET NULL,
+    reply_from_id INTEGER,
+    reply_error TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_homework_agent ON homework (agent_id, state, id DESC);
+
+-- Heart Rush with a companion, over all the pieces they set (homework.py
+-- _rush): the best score and level.
+CREATE TABLE IF NOT EXISTS homework_rush (
+    agent_id INTEGER PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+    score INTEGER NOT NULL DEFAULT 0,
+    level INTEGER NOT NULL DEFAULT 0
+);
+
 -- Voice connections and setups (server/pipeline/setups.py). A connection
 -- is where engines live — a kind (an engine id: 'openai', 'fish', or an
 -- extension's) plus its URL / API key as JSON. A setup names an engine
@@ -1383,7 +1443,7 @@ CREATE TABLE IF NOT EXISTS chat_sims (
     brain TEXT NOT NULL DEFAULT '',
     created_at TEXT
 );
-"""
+""".replace('{HOMEWORK_STYLE}', HOMEWORK_STYLE)
 
 
 def connect():
@@ -1884,6 +1944,10 @@ MIGRATIONS = (
     "ALTER TABLE config ADD COLUMN onscreen_avatar_id INTEGER",
     "ALTER TABLE config ADD COLUMN onscreen_avatar_outfit TEXT NOT NULL DEFAULT ''",
     "ALTER TABLE config ADD COLUMN face_tracking_host TEXT NOT NULL DEFAULT ''",
+    # Homework (homework.py).
+    "ALTER TABLE agents ADD COLUMN enable_homework INTEGER NOT NULL DEFAULT 1",
+    f"ALTER TABLE agents ADD COLUMN homework_style TEXT NOT NULL DEFAULT '{HOMEWORK_STYLE}'",
+    "ALTER TABLE agents ADD COLUMN homework_off TEXT NOT NULL DEFAULT ''",
 )
 
 

@@ -13,6 +13,7 @@ import { outfitMovesNote, playsInOutfit } from "../lib/rig_gestures";
 // direct-import pattern as the renderer.
 import { screenCapture } from "../lib/screen_capture";
 import { storeOutfitPref } from "../lib/outfit_pref";
+import { homeworkHelp } from "../lib/ui_state";
 
 /**
  * Browser-side tool dispatcher.
@@ -55,6 +56,10 @@ const NATIVE_TOOL_NAMES = new Set([
     // Local computer tasks: the server drives the Grok Build CLI headlessly
     // on the machine it runs on. Same slow server-side shape as delegate_task.
     "local_task",
+    // Homework for the user (server/homework.py). Slow only with a reward
+    // picture or video, which is made before the homework is set.
+    "assign_homework",
+    "manage_homework",
     // The user's OpenClaw agent, asked over its Gateway by the server. Same
     // slow server-side shape again.
     "openclaw_task",
@@ -97,6 +102,7 @@ const NO_DUPLICATE_WHILE_RUNNING = new Set([
     "create_outfit", "create_character",
     "text_companion", "analyze_screen", "record_screen_clip",
     "play_background_music",   // a link downloads for up to a minute
+    "assign_homework",         // a reward picture or video is generated first
 ]);
 
 // Slow tools that run one call at a time, whatever the arguments: each hands
@@ -237,6 +243,9 @@ export class ToolDispatcher {
                 if ((name === "create_outfit" && result.vrm_url) || (name === "create_character" && result.agent_id)) {
                     // The call screen's outfit picker and companion list (VoiceView).
                     window.dispatchEvent(new CustomEvent("rexclaw:agents-changed"));
+                }
+                if (name === "assign_homework" || name === "manage_homework") {
+                    window.dispatchEvent(new CustomEvent("rexclaw:homework-changed"));
                 }
                 if (name === "create_outfit" && result.vrm_url) {
                     this._wearCreatedOutfit(result);
@@ -405,6 +414,11 @@ export class ToolDispatcher {
             if (!this.sessionId) {
                 throw new Error("Native tool dispatch requires sessionId.");
             }
+            if (name === "manage_homework" && args.action === "help" && homeworkHelp.run) {
+                // Into the game the user is playing with them (homework/Rush.jsx).
+                const done = homeworkHelp.run(this.conversationState?.agentId, args.help, Number(args.choice));
+                if (done) return done;
+            }
             args = await this._resolveIncludeSelf(name, args);
             return await rpc(`/api/voice/session/${this.sessionId}/tool_call`, {
                 tool_name: name,
@@ -478,6 +492,19 @@ export class ToolDispatcher {
      *  untouched: the user asked for a different look, so the server's
      *  outfit portrait is the likeness — nothing on screen changes. */
     async _resolveIncludeSelf(name, args) {
+        if (name === "assign_homework") {
+            // Its reward is a create_image or create_video call in all but name.
+            for (const [field, tool] of [["reward_picture", "create_image"], ["reward_video", "create_video"]]) {
+                let reward = args?.[field];
+                if (typeof reward === "string") {
+                    try { reward = JSON.parse(reward); } catch (e) { continue; }
+                }
+                if (reward && typeof reward === "object") {
+                    return { ...args, [field]: await this._resolveIncludeSelf(tool, reward) };
+                }
+            }
+            return args;
+        }
         if (!args?.include_self) return args;
         if (name !== "create_image" && name !== "create_video") return args;
         if (args.outfit) return args;

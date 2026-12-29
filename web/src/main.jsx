@@ -18,6 +18,7 @@ import "./styles/stage.scss";
 import "./styles/manga.scss";
 import "./styles/captions.scss";
 import "./styles/sim_chat.scss";
+import "./styles/homework.scss";
 
 // Desktop mascot overlay (#mascot): the Electron window is transparent, so
 // the page must be too. Tag the root before first paint — the CSS override

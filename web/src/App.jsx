@@ -5,6 +5,7 @@ import HistoryView from "./components/HistoryView.jsx";
 import CompanionsView from "./components/CompanionsView.jsx";
 import AvatarsView from "./components/AvatarsView.jsx";
 import GameIntegrationsView from "./components/GameIntegrationsView.jsx";
+import HomeworkView from "./components/HomeworkView.jsx";
 import SettingsView from "./components/SettingsView.jsx";
 import MascotView from "./components/MascotView.jsx";
 import MascotSettingsView from "./components/MascotSettingsView.jsx";
@@ -20,6 +21,7 @@ import { startHotkeys } from "./lib/hotkeys";
 import { wakeWord } from "./lib/wake_word";
 import { heartbeatCall } from "./lib/heartbeat_call";
 import { heartbeatNotify, notifyState } from "./lib/heartbeat_notify";
+import { homework, homeworkState } from "./lib/homework";
 import { startTranscriptOwner } from "./services/transcript_sync";
 import { useReactive } from "./lib/reactive";
 import { _t, i18nState } from "./lib/i18n";
@@ -34,6 +36,7 @@ const TABS = [
     { id: "history", label: "History", icon: "fa-history" },
     { id: "companions", label: "Companions", icon: "fa-users" },
     { id: "avatars", label: "Avatars", icon: "fa-user-circle-o" },
+    { id: "homework", label: "Homework", icon: "fa-pencil-square-o" },
     { id: "games", label: "Games", icon: "fa-gamepad" },
     { id: "settings", label: "Settings", icon: "fa-cog" },
 ];
@@ -132,6 +135,12 @@ export default function App() {
     // user" heartbeats and answers by starting the call.
     useEffect(() => { if (!CONTROLS_WINDOW) heartbeatCall.start(); }, []);
     useEffect(() => { if (!CONTROLS_WINDOW) heartbeatNotify.start(); }, []);
+    // Homework companions set: the main window only, like the notifications.
+    useEffect(() => { if (!CONTROLS_WINDOW && !MASCOT_MODE && !TRANSCRIPT_MODE) homework.start(); }, []);
+    const hw = useReactive(homeworkState);
+    const openHomework = hw.items.filter((h) => h.state === "open").length;
+    // The tab is there once a companion can set homework, or has.
+    const tabs = TABS.filter((t) => t.id !== "homework" || hw.enabled || hw.items.length || tab === "homework");
     // A desktop notification click lands on the Chat tab; TextView takes it
     // from there (and clears the request once it has opened the session).
     // Read the request at render time: `ns` is the live proxy, and TextView's
@@ -218,7 +227,7 @@ export default function App() {
                 <span className="rx_brand" title="Rexclaw Companions">
                     <img className="rx_brand_icon" src="/icons/lobster.png" alt="" /> <span className="rx_label">Rexclaw</span>
                 </span>
-                {TABS.map((t) => (
+                {tabs.map((t) => (
                     <button
                         key={t.id}
                         className={"rx_tab" + (tab === t.id ? " is-active" : "")}
@@ -226,6 +235,7 @@ export default function App() {
                         title={_t(t.label)}
                     >
                         <i className={"fa " + t.icon} /> <span className="rx_label">{_t(t.label)}</span>
+                        {t.id === "homework" && openHomework > 0 && <span className="rx_tab_badge">{openHomework}</span>}
                         {tab === t.id && guard.dirty && (
                             <span className="rx_tab_dirty" title={_t("Unsaved changes")} />
                         )}
@@ -271,6 +281,9 @@ export default function App() {
                 </div>
                 <div className="rx_view" style={{ display: tab === "avatars" ? "" : "none" }}>
                     <AvatarsView active={tab === "avatars"} />
+                </div>
+                <div className="rx_view" style={{ display: tab === "homework" ? "" : "none" }}>
+                    <HomeworkView active={tab === "homework"} />
                 </div>
                 <div className="rx_view" style={{ display: tab === "games" ? "" : "none" }}>
                     <GameIntegrationsView active={tab === "games"} />

@@ -465,9 +465,14 @@ export default function VoiceView({ active = true }) {
         }
     }, [findAgent]);
 
+    // A homework game borrows the avatar for its own companion, never out of
+    // a call; the selection here stays as it is and comes back after.
+    const shownAgentId = ui.stageAgentId && ["idle", "ended", "error"].includes(sv.status) && agents.some((a) => a.id === ui.stageAgentId)
+        ? ui.stageAgentId : selectedAgentId;
     useEffect(() => {
-        if (selectedAgentId && agents.length) hydrateAvatar(selectedAgentId);
-    }, [selectedAgentId, agents, hydrateAvatar]);
+        if (shownAgentId && agents.length) hydrateAvatar(shownAgentId);
+        uiState.stageShown = findAgent(shownAgentId)?.avatar?.vrm_url ? shownAgentId : null;
+    }, [shownAgentId, agents, hydrateAvatar, findAgent]);
 
     // ---- walk mode ----------------------------------------------------------
 

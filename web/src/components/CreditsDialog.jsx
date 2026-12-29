@@ -206,6 +206,15 @@ const CREDITS = [
         ],
     },
     {
+        title: "Homework games",
+        items: [
+            ["ElevenLabs",
+             "https://elevenlabs.io",
+             "The games' music and sound effects were made with it (the pictures with Grok Imagine). "
+             + "They are part of the games, not covered by the MIT licence."],
+        ],
+    },
+    {
         title: "Minecraft sidecar",
         items: [
             ["Project AIRI",

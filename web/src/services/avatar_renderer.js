@@ -6104,6 +6104,12 @@ class AvatarRenderer {
         if (this._roam) this._roam.yaw = yaw;
     }
 
+    /** A camera of the page's own in place of the roam shot: called every
+     *  frame with the camera and what the eyes look at, to place both. */
+    roamCamera(shoot) {
+        if (this._roam) this._roam.shoot = shoot;
+    }
+
     async _startRoamWalk() {
         const r = this._roam;
         if (!r || r.starting) return;
@@ -6315,6 +6321,7 @@ class AvatarRenderer {
 
     _applyRoamCamera() {
         if (!this.camera || this._xrActive) return;
+        if (this._roam?.shoot) { this._roam.shoot(this.camera, this._lookAtTarget); return; }
         const f = this._roamFrame();
         this.camera.position.set(f.x, f.centreY, f.z + f.distance);
         if (this.camera.fov !== ROAM_FOV) {

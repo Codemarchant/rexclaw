@@ -51,9 +51,10 @@ export default function AvatarCanvas({ size = "full" }) {
         };
     }, []);
 
-    // full: fullscreen Voice tab · mini: compact embed · mascot: transparent
+    // full: fullscreen Voice tab · mini: compact embed · stage: beside a
+    // homework game, whose own backdrop shows through · mascot: transparent
     // desktop-overlay host (no backdrop of any kind — see avatar_renderer
     // _applyBackgroundToActiveHost).
-    const variant = ["full", "mini", "mascot"].includes(size) ? size : "full";
+    const variant = ["full", "mini", "mascot", "stage"].includes(size) ? size : "full";
     return <div ref={hostRef} className={`o_voice_avatar_canvas o_voice_avatar_canvas--${variant}`} />;
 }

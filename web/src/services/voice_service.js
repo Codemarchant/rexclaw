@@ -66,6 +66,8 @@ const MINECRAFT_POLL_MS = 4000;
 // in a turn-based game every move the companion owes waits on this poll.
 const GAMES_POLL_IDLE_MS = 4000;
 const GAMES_POLL_LIVE_MS = 1000;
+// Within homework.py's _CALL_SECONDS (10), with room for a slow poll.
+const HOMEWORK_POLL_MS = 4000;
 
 class VoiceCallService {
     // xAI's accepted PCM sample rates (from the server validator). Browsers
@@ -146,6 +148,12 @@ class VoiceCallService {
         this._gamesRapid = false;
         this._gameAnswerAt = 0;
         this._scheduleGamesPoll();
+
+        // Homework the user finished (server/homework.py) → the live call,
+        // as a note the companion answers. The poll also tells the server
+        // this call will take the note, so it doesn't write a chat message.
+        this._homeworkIneligible = false;
+        this._homeworkTimer = setInterval(() => this._pumpHomework(), HOMEWORK_POLL_MS);
 
         // Idle events: the companion's prompts for when the call goes quiet
         // (lib/idle_events.js), armed per call from the primary's start.
@@ -486,6 +494,70 @@ class VoiceCallService {
                 this.sendContextEvent(render(speakNow), { minIntervalMs: 0 });
             }
         } catch (e) { /* endpoint gated or server restarting — quiet */ }
+    }
+
+    /** Finished homework → the leg of the companion who set it. */
+    async _pumpHomework() {
+        if (this.state.status !== "live") {
+            this._homeworkIneligible = false;
+            this._homeworkMoments = [];
+            return;
+        }
+        this._tellHomeworkMoments();
+        if ((this._homeworkIneligible && !this.hasPeers()) || this._homeworkPolling) return;
+        const legs = [...this.connections.values()].filter((leg) => leg.state.sessionId && !leg.isTerminal);
+        if (!legs.length) return;
+        // Not while a note would be dropped or would talk over the user (as
+        // _pumpGameEvents): it waits on the server for the next poll.
+        const ready = legs.filter((leg) => !leg.state.compacting && leg.ws?.readyState === WebSocket.OPEN
+            && !leg._userSpeaking && !leg._userTranscriptPending());
+        this._homeworkPolling = true;
+        try {
+            const res = await rpc("/api/homework/notes", {
+                session_ids: legs.map((leg) => leg.state.sessionId),
+                ready: ready.map((leg) => leg.state.sessionId),
+            });
+            // Asked again only if others join: one of them may set homework.
+            if (!res.eligible && !this.hasPeers()) this._homeworkIneligible = true;
+            for (const { session_id, text } of res.notes || []) {
+                const leg = legs.find((l) => l.state.sessionId === session_id);
+                this.noteActivity();
+                // In a group call the turn director hands out the floor.
+                leg.injectContextItem(text, { promptResponse: !this.hasPeers() });
+                leg.recordMessage({ role: "system", content: text });
+            }
+        } catch (e) { /* server restarting — quiet */ } finally {
+            this._homeworkPolling = false;
+        }
+    }
+
+    /** The leg of a call this companion is in, or null. */
+    legOf(agentId) {
+        if (this.state.status !== "live") return null;
+        return [...this.connections.values()].find((leg) => leg.lastAgentId === agentId && !leg.isTerminal) || null;
+    }
+
+    /** Something happened in a homework game this companion is watching. With
+     *  `speak` they react aloud; otherwise they just know. */
+    homeworkMoment(agentId, text, { speak = false } = {}) {
+        if (this.legOf(agentId)) (this._homeworkMoments ||= []).push({ agentId, text, speak });
+    }
+
+    /** Everything since the last poll in one note, held back like the other
+     *  game notes while it would be dropped or would talk over the user. */
+    _tellHomeworkMoments() {
+        const moments = this._homeworkMoments || [];
+        for (const agentId of new Set(moments.map((m) => m.agentId))) {
+            const leg = this.legOf(agentId);
+            if (leg && (leg.state.compacting || leg.ws?.readyState !== WebSocket.OPEN
+                || leg._userSpeaking || leg._userTranscriptPending())) continue;
+            const theirs = moments.filter((m) => m.agentId === agentId);
+            this._homeworkMoments = this._homeworkMoments.filter((m) => m.agentId !== agentId);
+            if (!leg) continue;
+            this.noteActivity();
+            leg.injectContextItem(`[Homework game, live] ${theirs.map((m) => m.text).join(" ")}`,
+                { promptResponse: theirs.some((m) => m.speak) && !this.hasPeers() });
+        }
     }
 
     _scheduleGamesPoll() {

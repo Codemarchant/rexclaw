@@ -78,7 +78,7 @@ const NEW_COACH_RULE = {
 const KNOWN_TOOLS = [
     "play_gesture", "set_emotion", "generate_gesture", "move_around", "change_outfit", "change_background",
     "play_background_music", "play_sound_effect", "create_image", "create_video", "create_voicemail", "perform_song",
-    "remember", "recall", "recall_stories", "adjust_affection",
+    "remember", "recall", "recall_stories", "adjust_affection", "assign_homework",
 ];
 // What the coach can look things up with (server/coach.py COACH_TOOLS).
 const COACH_TOOLS = [

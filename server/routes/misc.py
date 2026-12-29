@@ -19,7 +19,7 @@ from fastapi import APIRouter, Body, Depends, File, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from starlette.background import BackgroundTask
 
-from .. import avatar_packs, coach, decision_local, face_tracking, heartbeat, idle_events, jev, local_gen, local_mcp, local_tools, look_tools, lore_tools, memory_tools, memory_vectors, minecraft_tools, openclaw_tools, portraits, reply_filter, seeds, store, text_to_vrma, tool_cooldowns, transfer, venice_gen, xai_client, xai_oauth
+from .. import avatar_packs, coach, decision_local, face_tracking, heartbeat, homework, idle_events, jev, local_gen, local_mcp, local_tools, look_tools, lore_tools, memory_tools, memory_vectors, minecraft_tools, openclaw_tools, portraits, reply_filter, seeds, store, text_to_vrma, tool_cooldowns, transfer, venice_gen, xai_client, xai_oauth
 from ..db import ASSETS_DIR, FILES_DIR, get_config, shipped_column_defaults, utcnow
 from ..pipeline import engines as pipeline_engines, setups as voice_setups, smart_turn
 from ..wake_models import WAKE_MODELS
@@ -110,6 +110,7 @@ _AGENT_FIELDS = (
     "enable_local_tasks", "enable_openclaw", "enable_minecraft", "enable_games", "enable_gesture_gen", "enable_move_tool",
     "enable_voicemail", "enable_voicemail_downloads", "enable_background_music",
     "enable_background_music_downloads", "enable_sound_effects", "enable_songs", "singing_profile_id", "extension_tools",
+    "enable_homework", "homework_style", "homework_off",
     "enable_end_call_tool", "wake_phrase", "wake_action",
     "time_aware_resume", "speaks_first",
     "idle_events_enabled", "idle_events_min_seconds", "idle_events_max_seconds",
@@ -1587,13 +1588,14 @@ def imagine_list(payload: dict = Body(default={}), con=Depends(db_con)):
     """Generated and shared files (images, videos, uploads, screenshots).
     Optional `session_ids` narrows to what came out of those sessions —
     the Sessions tab passes a call plus its group-call peer legs."""
-    where, params = "", []
+    # Homework rewards stay out until they are earned.
+    where, params = f" WHERE i.id NOT IN ({homework.SEALED_IMAGES})", []
     session_ids = payload.get("session_ids")
     if isinstance(session_ids, list):
         ids = [int(x) for x in session_ids if str(x).strip().lstrip("-").isdigit()]
         if not ids:
             return []
-        where = f" WHERE i.session_id IN ({','.join('?' * len(ids))})"
+        where += f" AND i.session_id IN ({','.join('?' * len(ids))})"
         params.extend(ids)
     params.append(int(payload.get("limit") or 100))
     rows = con.execute(

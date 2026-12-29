@@ -60,6 +60,8 @@ class TextService {
     /** Start (or resume) a text session. Returns true on success, false if a
      *  session is already running and the user must end it first. */
     async start(agentId = null, resumeSessionId = null) {
+        // Asked for the chat that is open already ("Answer in chat" on homework).
+        if (this.state.status === "live" && resumeSessionId && resumeSessionId === this.state.sessionId) return true;
         if (this.state.status === "live" || this.state.status === "connecting") {
             this.env.services.notification?.add?.(
                 _t("End the current chat before starting a new one."),
@@ -369,6 +371,9 @@ class TextService {
                     tool_result_json: nr.output || "",
                     sequence: this._nextSeq(),
                 });
+            }
+            if (nativeResultsTop.some((nr) => nr.name === "assign_homework" || nr.name === "manage_homework")) {
+                window.dispatchEvent(new CustomEvent("rexclaw:homework-changed"));
             }
             if (typeof current.prompt_stale === "boolean") {
                 this.state.promptStale = current.prompt_stale;

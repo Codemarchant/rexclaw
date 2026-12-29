@@ -81,6 +81,9 @@ each project.
 - Neural body motion: the model is © Codemarchant, free for
   non-commercial use only and not covered by the MIT licence; terms in
   `server/neural_motion/models/neural_model/LICENSE-MODEL.md`.
+- The homework games: music and sound effects made with
+  **[ElevenLabs](https://elevenlabs.io)**, pictures with Grok Imagine. The
+  music and sounds are part of the games, not covered by the MIT licence.
 - Minecraft sidecar: **[Project AIRI](https://github.com/moeru-ai/airi)**
   (MIT) for the brain architecture,
   **[Mindcraft](https://github.com/mindcraft-bots/mindcraft)** (MIT) for the

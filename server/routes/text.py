@@ -27,9 +27,9 @@ def session_start(payload: dict = Body(default={}), con=Depends(db_con)):
 
 @router.post("/session/{session_id}/send")
 def session_send(session_id: int, payload: dict = Body(default={}), con=Depends(db_con)):
-    session = resolve_session(con, session_id)
-    return session_service.text_send_turn(
-        con, session=session,
+    resolve_session(con, session_id)
+    return session_service.user_text_turn(
+        con, session_id,
         user_text=payload.get("user_text") or "",
         attachment_file_ids=payload.get("attachment_file_ids") or None,
     )
@@ -40,9 +40,9 @@ def session_tool_results(session_id: int, payload: dict = Body(default={}), con=
     """Continuation of a turn that returned {type: 'browser_tools'}: the
     client dispatched the calls and posts the outputs back; the turn loop
     resumes on the same response chain."""
-    session = resolve_session(con, session_id)
-    return session_service.text_send_turn(
-        con, session=session,
+    resolve_session(con, session_id)
+    return session_service.user_text_turn(
+        con, session_id,
         tool_results=payload.get("results") or [],
     )
 

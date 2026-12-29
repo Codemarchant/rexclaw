@@ -129,11 +129,31 @@ function pretty(value) {
     }
 }
 
+/** What a homework call shows when its row is opened: not the prize, the
+ *  answers or the companion's note to itself, which the user is not meant to
+ *  know yet. Anything left out is named, so nothing goes missing unsaid. */
+const HOMEWORK_SHOWN = new Set(["type", "title", "instructions", "difficulty", "text", "count", "pass_mark",
+    "due_in_hours", "action", "homework_id", "grade", "comment"]);
+function homeworkArgs(args) {
+    let given;
+    try { given = JSON.parse(args || "{}"); } catch (e) { given = {}; }
+    if (!given || typeof given !== "object") given = {};
+    return JSON.stringify(Object.fromEntries(Object.entries(given)
+        .map(([k, v]) => [k, HOMEWORK_SHOWN.has(k) ? v : _t("(hidden: open it in the Homework tab)")])));
+}
+function homeworkResult(result) {
+    return (result || "").replace(/("your_completion_note":\s*)"(?:[^"\\]|\\.)*"/g,
+        (_, key) => key + JSON.stringify(_t("(private)")));
+}
+
 /** Build a kind='tool' row, opportunistically pulling image_url out of a JSON
  *  result so the template can surface a clickable thumbnail for Grok-Imagine
  *  create_image / change_background results. */
 function toolRow(base) {
     const row = { kind: "tool", ...base };
+    if (row.tool_name === "assign_homework" || row.tool_name === "manage_homework") {
+        return { ...row, args: row.args && homeworkArgs(row.args), result: homeworkResult(row.result) };
+    }
     if (row.result) {
         try {
             const parsed = JSON.parse(row.result);
@@ -275,6 +295,13 @@ function foldRows(rows) {
 // from "X": another companion is texting you, ...]\n"). The transcript shows
 // the message itself under the sender's name instead.
 const TEXT_TAG_RE = /^\[Companion text from [^\]]*\]\s*/;
+
+// The app's note to a companion that homework is finished or skipped
+// (server/homework.py NOTE_PREFIXES): the reader gets which piece, not the text
+// meant for the model.
+const HOMEWORK_NOTE = /^\[Homework (done|skipped)\]/;
+const homeworkTitles = (note, what) => [...note.matchAll(/ has (finished|skipped) homework #\d+, "(.*)" \(\w+\)[.,]/g)]
+    .filter((m) => m[1] === what).map((m) => m[2]).join(", ");
 
 export default function Transcript({
     messages,
@@ -535,6 +562,15 @@ export default function Transcript({
                     );
                 }
                 const msg = row.msg;
+                if (msg.role !== "assistant" && HOMEWORK_NOTE.test(msg.content || "")) {
+                    const done = homeworkTitles(msg.content, "finished"), skipped = homeworkTitles(msg.content, "skipped");
+                    return (
+                        <div key={row.key} className={"o_voice_msg o_voice_msg--homework" + (done ? "" : " is-skipped")}>
+                            {done && <span><i className="fa fa-check-circle" /> {_t("Homework done: %s", done)}</span>}{" "}
+                            {skipped && <span><i className="fa fa-step-forward" /> {_t("Homework skipped: %s", skipped)}</span>}
+                        </div>
+                    );
+                }
                 if (isMdAssistantRow(row)) {
                     // One stored reply → one bubble per `[next]` segment, each
                     // with the portrait; truncation notice and attachments on

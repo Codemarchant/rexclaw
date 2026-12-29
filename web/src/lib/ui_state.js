@@ -44,7 +44,17 @@ export const uiState = reactive({
     // History → Manga to show the result.
     pendingManga: null,
     openMangaPage: null,
+    // The companion standing beside a homework game (homework/Companion.jsx).
+    // The Voice view owns the avatar: it loads the one asked for in
+    // stageAgentId and says in stageShown whose avatar is up.
+    stageAgentId: null,
+    stageShown: null,
 });
+
+/** The homework game being played, for its companion to step into from a call:
+ *  run(agentId, what, choice) answers like a tool, or null when the game is
+ *  another companion's. */
+export const homeworkHelp = { run: null };
 
 export function exitImmersive() {
     uiState.immersive = false;

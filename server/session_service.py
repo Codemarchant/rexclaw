@@ -13,10 +13,12 @@ import mimetypes
 import random
 import re
 import threading
+import time
 import uuid
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
-from . import xai_client, affection_tools, browser_tools, call_music, coach, companion_texting, delegate_tools, face_director, games, gesture_director, idle_events, imagine_tools, jev, local_mcp, local_tools, look_tools, lore_tools, memory_tools, minecraft_tools, motion_library, neural_motion, openclaw_tools, plugins, reply_filter, song_tools, sound_effects, store, text_to_vrma, tool_cooldowns, turn_director, voicemail_tools, xai_oauth
+from . import xai_client, affection_tools, browser_tools, call_music, coach, companion_texting, delegate_tools, face_director, games, gesture_director, homework, idle_events, imagine_tools, jev, local_mcp, local_tools, look_tools, lore_tools, memory_tools, minecraft_tools, motion_library, neural_motion, openclaw_tools, plugins, reply_filter, song_tools, sound_effects, store, text_to_vrma, tool_cooldowns, turn_director, voicemail_tools, xai_oauth
 from .db import FILES_DIR, get_config, utcnow, parse_dt
 from .errors import UserError, ValidationError
 from .pipeline import session as pipeline_session, setups as voice_setups
@@ -130,6 +132,7 @@ def _preview_text_tools(con, agent_row):
         enable_minecraft=bool(agent_row['enable_minecraft']),
         enable_companion_texting=bool(agent_row['enable_companion_texting']),
         enable_voicemail=bool(agent_row['enable_voicemail']),
+        enable_homework=bool(agent_row['enable_homework']),
         enable_browser_tools=True,
         plugin_origin='manual',
     )
@@ -517,6 +520,10 @@ def _env_postamble(con, agent_row, mode='voice', stable=False, solo=True, face=F
     # connect mid-call), a text turn only while a game is connected.
     if agent_row['enable_games'] and (mode == 'voice' or games.connected(agent_row['id'])):
         sections.append(_games_section())
+    if agent_row['enable_homework']:
+        about = homework.prompt_section(con, agent_row, stable=stable)
+        if about:   # none when every type is switched off
+            sections.append(about)
     # App-level tool habits, gated on the tools actually being available.
     # Formerly duplicated in every seeded companion's "## Tools" prompt
     # section — centralized so tuning happens once and user-created
@@ -1345,6 +1352,8 @@ def _voice_tools(con, agent, config, *, group_peers=None):
     # there is nothing to play until a [Game] note says otherwise.
     if agent['enable_games']:
         native_function_tools.extend(games.build_tools())
+    if agent['enable_homework']:
+        native_function_tools.extend(homework.build_tools(con, agent))
     if agent['enable_companion_texting']:
         # Voice sessions are never origin='delegated' or mid-incoming-text,
         # so no recursion carve-out is needed here (the text-mode builder
@@ -2878,6 +2887,7 @@ NATIVE_TOOL_NAMES_TEXT = (
     | {openclaw_tools.OPENCLAW_TOOL_NAME}
     | {companion_texting.TEXT_COMPANION_TOOL_NAME}
     | {voicemail_tools.CREATE_VOICEMAIL_TOOL_NAME}
+    | homework.HOMEWORK_TOOL_NAMES
 )
 # Browser tools that round-trip through the text client (dispatch in the
 # page's ToolDispatcher, results fed back via /tool_results). The screen
@@ -2897,6 +2907,7 @@ def _build_text_tools(con, agent, *, mcp_entries, enable_web_search, enable_x_se
                       enable_games=False,
                       enable_companion_texting=False,
                       enable_voicemail=False,
+                      enable_homework=False,
                       enable_browser_tools=False,
                       plugin_origin=None):
     """Assemble the tools list for /v1/responses calls in text mode.
@@ -2970,6 +2981,8 @@ def _build_text_tools(con, agent, *, mcp_entries, enable_web_search, enable_x_se
     # for a game to be connected.
     if enable_games and games.connected(agent['id']):
         tools.extend(games.build_tools())
+    if enable_homework:
+        tools.extend(homework.build_tools(con, agent))
     if enable_companion_texting:
         text_tool = companion_texting.build_text_companion_tool(
             agent, [a for a in store.list_agents(con) if a['id'] != agent['id']])
@@ -3692,6 +3705,8 @@ def start_text_session(con, *, agent, resume_session=None):
                                       and session['origin'] != 'delegated'),
             enable_voicemail=(bool(agent['enable_voicemail'])
                               and session['origin'] != 'delegated'),
+            enable_homework=(bool(agent['enable_homework'])
+                             and session['origin'] != 'delegated'),
             plugin_origin=session['origin'],
         ),
         'model': config['text_model'],
@@ -3889,6 +3904,58 @@ def text_prompt_stale(con, session, agent, config=None):
     return session['chain_instructions_hash'] != _instructions_hash(con, config, agent)
 
 
+class TurnBusy(RuntimeError):
+    """The user's own turn is running in the conversation."""
+
+
+# Text turns under way, so that a turn the app starts by itself and one the
+# user sends don't both answer from the same point of the response chain: the
+# model would lose one of them. Taken by the chat's routes and by homework.
+_turn_change = threading.Condition()
+_user_turns = {}      # session id -> how many are running
+_app_turns = set()    # session ids
+_split_turns = {}     # session id -> when its turn went to the browser for tools
+# A split turn the browser hasn't come back to by now isn't coming back.
+_SPLIT_SECONDS = 180
+
+
+@contextmanager
+def app_text_turn(session_id):
+    """Around a turn the app starts by itself. Raises TurnBusy rather than wait
+    for the user's."""
+    with _turn_change:
+        split = time.time() - _split_turns.get(session_id, 0) < _SPLIT_SECONDS
+        if split or _user_turns.get(session_id) or session_id in _app_turns:
+            raise TurnBusy(f'session {session_id} is in a turn')
+        _app_turns.add(session_id)
+    try:
+        yield
+    finally:
+        with _turn_change:
+            _app_turns.discard(session_id)
+            _turn_change.notify_all()
+
+
+def user_text_turn(con, session_id, **turn):
+    """text_send_turn for the chat's routes: after a turn the app has running
+    there, and from the conversation as that one left it."""
+    with _turn_change:
+        _turn_change.wait_for(lambda: session_id not in _app_turns)
+        _user_turns[session_id] = _user_turns.get(session_id, 0) + 1
+        _split_turns.pop(session_id, None)
+    try:
+        result = text_send_turn(con, session=store.get_session(con, session_id), **turn)
+        if result.get('type') == 'browser_tools':
+            with _turn_change:
+                _split_turns[session_id] = time.time()
+        return result
+    finally:
+        with _turn_change:
+            _user_turns[session_id] -= 1
+            if not _user_turns[session_id]:
+                del _user_turns[session_id]
+
+
 def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
                    extra_content_blocks=None, tool_results=None, headless=False,
                    suppress_companion_text=False, companion_text_max_calls=None,
@@ -3971,6 +4038,12 @@ def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
                 attachment_data.append({'xai_file_id': entry, 'filename': entry})
             elif isinstance(entry, dict) and entry.get('xai_file_id'):
                 attachment_data.append(entry)
+        # Homework finished that the companion hasn't been told about: the
+        # note goes in just ahead of what the user wrote.
+        if agent['enable_homework'] and not headless and session['origin'] != 'delegated':
+            done = homework.take_for_text(con, agent)
+            if done:
+                _persist_text_message(con, session, role='system', content=done)
         user_msg_id = _persist_text_message(
             con, session,
             role='user',
@@ -4034,6 +4107,10 @@ def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
         enable_voicemail=(bool(agent['enable_voicemail'])
                           and session['origin'] != 'delegated'
                           and not minimal_tools),
+        # The companion's own relationship with the user, not its analyst's.
+        enable_homework=(bool(agent['enable_homework'])
+                         and session['origin'] != 'delegated'
+                         and not minimal_tools),
         # Recursion guard: a companion replying to an incoming companion
         # text must not immediately text back — see companion_texting.
         # companion_text_max_calls == 0 fully disables it for a turn that
@@ -4593,6 +4670,8 @@ def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
                         con, session, agent, args)
             elif name in games.GAME_TOOL_NAMES:
                 result = games.execute_tool(con, session, agent, name, args, 'text')
+            elif name in homework.HOMEWORK_TOOL_NAMES:
+                result = homework.execute_tool(con, session, agent, name, args)
             elif name == companion_texting.TEXT_COMPANION_TOOL_NAME:
                 # Flag + recursion checks live in the executor; it returns
                 # {'error': ...} so the model gets a structured failure.

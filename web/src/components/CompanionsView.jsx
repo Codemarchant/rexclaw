@@ -19,6 +19,11 @@ import Pager, { usePager } from "./Pager.jsx";
 /** Companions tab — create, edit and delete companions with room to breathe.
  *  Global app settings live on the Settings tab; avatar packs on Avatars. */
 
+// What a companion is told homework is for, until it is edited (server
+// homework.prompt_section carries how it works). The same words as db.py's
+// HOMEWORK_STYLE, which companions made anywhere else start with.
+const DEFAULT_HOMEWORK_STYLE = "Homework is yours to play with. Use it to give the user something fun to do, encourage good habits, train them, or make them earn things: a reward, a secret or more of your affection can hang on a piece getting done. Make each one your own, in your voice, about the two of you or whatever is going on right now. When they finish one, live up to what you promised.";
+
 // Starting affection rules — pre-filled on new companions and when the meter
 // is first enabled on an existing one (only if the field is empty, so a
 // hand-written ruleset is never clobbered). Written against the default
@@ -221,6 +226,15 @@ const TOOL_NEEDS = {
     enable_code_execution: ["grok", "xAI · OpenAI · Claude", PROVIDER_TIP],
 };
 
+// The types of homework, each with a switch of its own (server homework.py TYPES).
+const HOMEWORK_TYPES = {
+    lines: ["Write lines", "They give you a line to type out a number of times."],
+    puzzle: ["Puzzle", "A match-3 game to a target score, with them beside the board."],
+    quiz: ["Quiz", "Multiple choice questions they write."],
+    unveil: ["Unveiling", "Cut a covered picture or video free, piece by piece. Needs Image & video tools."],
+    rush: ["Heart Rush", "A shooter with them as the hero: levels, powers, bosses, and a high score to beat."],
+};
+
 export default function CompanionsView({ active }) {
     const [agents, setAgents] = useState([]);
     const [avatars, setAvatars] = useState([]);
@@ -321,6 +335,9 @@ export default function CompanionsView({ active }) {
             enable_background_music: 1,
             enable_background_music_downloads: 1,
             enable_sound_effects: 0,
+            enable_homework: 1,
+            homework_style: DEFAULT_HOMEWORK_STYLE,
+            homework_off: "",
             enable_songs: 0,
             enable_capture_tools: 1,
             enable_point_tool: 1,
@@ -546,6 +563,7 @@ export default function CompanionsView({ active }) {
                 if (typeof flushed === "object") patch = { ...patch, ...flushed };
             }
             await rpc("/api/agents/save", { ...editingAgent, ...patch });
+            window.dispatchEvent(new CustomEvent("rexclaw:homework-changed"));   // the tab comes with the switch
             setEditingAgent(null);
             load();
             return true;
@@ -1272,6 +1290,52 @@ function AgentEditorFields({ editingAgent, setEditingAgent, avatars, voiceSetups
                         </>
                     );
                 })()}
+            </section>
+            <section>
+                <h3><i className="fa fa-pencil-square-o" /> {_t("Homework")}</h3>
+                <p className="text-muted small" style={{ margin: "0 0 0.25rem" }}>
+                    {_t("Little tasks they set you: lines to write out, a match-3 puzzle, a quiz they wrote, a covered picture or video to unveil, or a shooter with them as the hero, with rewards sealed inside.")}
+                </p>
+                <span className="rx_check">
+                    <input id={`flag-${idScope}-enable_homework`} type="checkbox"
+                           checked={!!editingAgent.enable_homework}
+                           onChange={(ev) => {
+                               const on = ev.target.checked ? 1 : 0;
+                               // Switched on with nothing written yet: the
+                               // starter text, theirs to change.
+                               const style = on && !(editingAgent.homework_style || "").trim()
+                                   ? DEFAULT_HOMEWORK_STYLE : editingAgent.homework_style;
+                               setEditingAgent({ ...editingAgent, enable_homework: on, homework_style: style });
+                           }} />
+                    <label htmlFor={`flag-${idScope}-enable_homework`}
+                           title={_t("Lets the companion use assign_homework and manage_homework in calls and chat. The app checks the homework, so they know when you have really done it, and they hear about it right away when you finish or skip a piece. They can seal a picture, a video or a letter inside as a reward: pictures and videos are generated when the homework is set (needs Image & video tools, billed like any other).")}>
+                        {_t("Let them set homework")}
+                    </label>
+                </span>
+                {!!editingAgent.enable_homework && (
+                    <>
+                        <label>{_t("What they can set")}</label>
+                        <div className="rx_checks">
+                            {Object.entries(HOMEWORK_TYPES).map(([type, [name, about]]) => {
+                                const off = (editingAgent.homework_off || "").split(",").filter(Boolean);
+                                return (
+                                    <span key={type} className="rx_check">
+                                        <input id={`flag-${idScope}-homework-${type}`} type="checkbox" checked={!off.includes(type)}
+                                               onChange={(ev) => setEditingAgent({ ...editingAgent, homework_off:
+                                                   (ev.target.checked ? off.filter((t) => t !== type) : [...off, type]).join(",") })} />
+                                        <label htmlFor={`flag-${idScope}-homework-${type}`} title={_t(about)}>{_t(name)}</label>
+                                    </span>
+                                );
+                            })}
+                        </div>
+                        <label title={_t("Goes into the companion's prompt after a short explanation of how homework works. Say what they should use it for, how strict they are, and what is worth earning.")}>
+                            {_t("How they use it")}
+                        </label>
+                        <textarea rows={5} value={editingAgent.homework_style || ""}
+                                  placeholder={_t("Leave empty to let them work it out from the tool alone.")}
+                                  onChange={(ev) => setEditingAgent({ ...editingAgent, homework_style: ev.target.value })} />
+                    </>
+                )}
             </section>
             <section>
                 <h3><i className="fa fa-hourglass-half" /> {_t("Idle events")}</h3>
