@@ -655,8 +655,8 @@ export const JA = {
   "Turns end when the voice detector hears a pause and Smart Turn judges the thought finished.":
     "音声検出が間を聞き取り、Smart Turn が話し終えたと判断した時点で発話を区切ります。",
   "Turns end after a set silence (see Turn taking below).": "一定の無音で発話を区切ります（下の「ターンの取り方」を参照）。",
-  "Web search and X search run at the brain's provider (xAI, OpenAI's own API, Anthropic or Google), so companions don't have them with this brain. MCP connections work: this app connects to them itself.":
-    "ウェブ検索と X 検索は頭脳のプロバイダー（xAI、OpenAI 本家の API、Anthropic、Google）側で動くため、この頭脳ではコンパニオンは使えません。MCP 接続は使えます。このアプリ自身が接続するためです。",
+  "X search is Grok's own, so companions don't have it with this brain. Web search works: this app searches public search engines itself, free and without a key. MCP connections work too: this app connects to them itself.":
+    "X 検索は Grok 専用のため、この頭脳ではコンパニオンは使えません。ウェブ検索は使えます。このアプリ自身が公開の検索エンジンで検索し、無料でキーも不要です。MCP 接続も使えます。このアプリ自身が接続するためです。",
   "X search is Grok's own, so companions don't have it with this brain. Web search runs at its provider.":
     "X 検索は Grok 専用のため、この頭脳ではコンパニオンは使えません。ウェブ検索はそのプロバイダー側で動きます。",
   "This voice doesn't render Grok speech tags ([laugh], <whisper>), so companions aren't taught them on calls or for voice messages. Whatever a companion writes is sent to the voice as written. If the model behind it has tags of its own, describe them in each companion's editor (Speech tags).":
@@ -1750,6 +1750,8 @@ export const JA = {
   "Not in text chat with its brain: %s.": "その頭脳ではテキストチャットで使えません：%s。",
   "Runs at the brain's provider: xAI, OpenAI's own API or Anthropic. A local brain doesn't have it.":
     "頭脳のプロバイダー（xAI、OpenAI 本家の API、Anthropic）側で動きます。ローカルの頭脳では使えません。",
+  "Runs at the brain's provider for xAI, OpenAI's own API, Claude and Gemini. For any other brain, local ones included, the app does the searching.":
+    "xAI、OpenAI 本家の API、Claude、Gemini の頭脳ではそのプロバイダー側で動きます。それ以外の頭脳（ローカルを含む）では、アプリ自身が検索します。",
   "avatar:": "アバター：",
   "Avatar control tools": "アバター操作ツール",
 
@@ -1884,8 +1886,8 @@ export const JA = {
     "ゲームタブで設定した Minecraft ボットをコンパニオンが操作できるようにします — 目標や指示を出したり状況を確認したり（minecraft_command、minecraft_status） — ボイス／テキストの両セッションから。ツールはボットのサイドカーが接続されている間のみ提供されます。",
   "Lets the companion end the voice call itself (end_call) when you say goodbye or ask it to hang up, instead of waiting for you to press the button. Voice mode only.":
     "あなたが別れを告げたり切るよう頼んだりしたとき、ボタンを押すのを待たずにコンパニオン自身が通話を終了できるようにします（end_call）。ボイスモードのみ。",
-  "Lets the companion search the web (web_search) for current information (news, facts, prices) in both voice and text sessions. Searches are billed per search by the provider that runs them (xAI, OpenAI, Anthropic or Google). On a Gemini brain it is Google Search, and Google's search suggestions show under the reply.":
-    "コンパニオンがボイス／テキストの両セッションで最新情報（ニュース、事実、価格など）をウェブ検索できるようにします（web_search）。検索は実行するプロバイダー（xAI、OpenAI、Anthropic、Google）により 1 回ごとに課金されます。Gemini の頭脳では Google 検索を使い、返答の下に Google の検索候補が表示されます。",
+  "Lets the companion search the web (web_search) for current information (news, facts, prices) in both voice and text sessions. Searches are billed per search by the provider that runs them (xAI, OpenAI, Anthropic or Google). On a Gemini brain it is Google Search, and Google's search suggestions show under the reply. For any other brain, local ones included, the app searches public search engines itself: free, no key, and only what is searched for leaves this computer.":
+    "コンパニオンがボイス／テキストの両セッションで最新情報（ニュース、事実、価格など）をウェブ検索できるようにします（web_search）。検索は実行するプロバイダー（xAI、OpenAI、Anthropic、Google）により 1 回ごとに課金されます。Gemini の頭脳では Google 検索を使い、返答の下に Google の検索候補が表示されます。それ以外の頭脳（ローカルを含む）では、アプリ自身が公開の検索エンジンで検索します。無料でキーも不要で、このコンピューターの外に出るのは検索する言葉だけです。",
   "Lets the companion search posts on X (Twitter) in both voice and text sessions (x_search). Searches are billed by xAI per call.":
     "コンパニオンがボイス／テキストの両セッションで X（Twitter）の投稿を検索できるようにします（x_search）。検索は xAI により 1 回ごとに課金されます。",
   "Lets the companion run Python in its brain provider's sandboxed code interpreter (xAI, OpenAI or Anthropic) to calculate, analyse data or test snippets. On Grok, text sessions only (Grok Realtime calls have no code tool); a voice setup with a Claude or OpenAI brain runs it on calls too. On Claude and OpenAI, attached files the model can't read directly (archives, older Office files, very long text...) are opened there, and files it makes come back into the chat.":
@@ -2713,6 +2715,138 @@ export const JA = {
     "サーバーが複数のモデルを提供している場合に指定するモデル名です。空欄ならサーバーの既定のモデルを使います。",
   "Pointing things out on your shared screen (point_at_screen) and a roaming companion playing with what's on the screen need a decision model that finds things on a screenshot: Jev (a Jev 1.14 model such as jev-preview), or a local Valen model. They are left out with a model over an API.":
     "共有画面上で指し示す機能（point_at_screen）と、お散歩中のコンパニオンが画面上のものであそぶ機能には、スクリーンショット上のものを見つけられる判断モデルが必要です。Jev（jev-preview などの Jev 1.14 モデル）か、ローカルの Valen モデルです。API 経由のモデルでは提供されません。",
+  // This computer (LocalModelsSettings.jsx, server/local_models.py).
+  "This computer": "このコンピューター",
+  "On this computer": "このコンピューターで動かす",
+  "Built in - models the app downloads and runs itself. After downloading, add a voice setup below.":
+    "内蔵 - アプリがダウンロードして自分で動かすモデルです。ダウンロードしたら、下で音声セットアップを追加してください。",
+  "Built in - can't be removed": "内蔵 - 削除できません",
+  "This brain is a small local model: suggested changes to the system prompt":
+    "この頭脳は小さなローカルモデルです：システムプロンプトのおすすめの変更",
+  "Small models tend to read their actions out loud on calls (\"I lean forward and smile...\"). These changes to Conversational style in the system prompt stop most of it. The lines are from the built-in companions; one you wrote yourself may word them differently.":
+    "小さなモデルは、通話中に自分の動作まで声に出しがちです（「I lean forward and smile...」など）。システムプロンプトの Conversational style を次のように変えると、ほとんど収まります。引用している行は内蔵コンパニオンのものです。自分で書いたコンパニオンでは、書き方が違うことがあります。",
+  "Replace the line that starts \"%s\" with:": "「%s」で始まる行を、次の行に置き換えます：",
+  "Remove the line \"%s\"": "「%s」の行を削除します",
+  "In the Length line, remove \"%s\"": "Length の行から「%s」を削除します",
+  "In the line about expressing emotions, remove the sentence that starts \"%s\"":
+    "感情表現についての行から、「%s」で始まる文を削除します",
+  "Text chat uses the same prompt, so they will describe less there too. To keep the original for Grok, duplicate the companion and change the copy.":
+    "テキストチャットも同じプロンプトを使うため、そちらでも動作の描写が減ります。Grok 用に元のまま残したいときは、コンパニオンを複製して、複製のほうを変更してください。",
+  "These models have no version for this computer yet. They run on 64-bit Windows and Linux, and on Macs with Apple silicon.":
+    "このコンピューター向けのモデルはまだありません。64 ビットの Windows と Linux、Apple シリコンの Mac で動きます。",
+  "Download the recommended models (%s GB)": "おすすめのモデルをダウンロード（%s GB）",
+  "Free and private. Good for casual chat and roleplay. For reliable tool use, we recommend a cloud model. The recommended brain needs about 2 GB of graphics memory.":
+    "無料でプライベート。気軽な会話やロールプレイに向いています。ツールを確実に使わせたいときは、クラウドのモデルをおすすめします。おすすめの頭脳はビデオメモリを約 2 GB 使います。",
+  "These downloads are only our current recommendations. To use a model of your choice, see Your own models below, or add a separate connection to an app like LM Studio.":
+    "ここにあるのは、現時点でのおすすめです。好きなモデルを使うには、下の「自分のモデル」をご覧いただくか、LM Studio などのアプリへの接続を別に追加してください。",
+  "Download the models, add a voice setup that uses them, then pick that setup for a companion in the Companions tab.":
+    "モデルをダウンロードし、それを使う音声セットアップを追加したら、「コンパニオン」タブでそのセットアップを選びます。",
+  "Your own voices": "自分の声",
+  "From a recording:": "録音から：",
+  "one person talking for about 10 seconds, with no music. Use your own voice, or one you have permission to use. Pocket TTS and ZONOS3 Mini can both speak with it: the one picked in the voice setup does the copying.":
+    "1 人が話している、音楽なしの 10 秒ほどの録音。自分の声か、使用の許可を得た声を使ってください。Pocket TTS と ZONOS3 Mini のどちらでも使え、音声セットアップで選んだほうが声をまねます。",
+  "Your own models": "自分のモデル",
+  "For a bigger or different model. Put its .gguf file in this folder, press Refresh, then pick it in a voice setup.":
+    "より大きなモデルや別のモデルを使う場合。.gguf ファイルをこのフォルダーに置き、「更新」を押してから、音声セットアップで選んでください。",
+  "Brain: runs on llama.cpp, so any .gguf chat model it supports works. Pick one that can use tools. To let it see pictures, put its vision file (mmproj) in the same folder.":
+    "頭脳：llama.cpp で動くので、対応している .gguf のチャットモデルなら使えます。ツールを使えるモデルを選んでください。画像を見せるには、そのモデルの視覚ファイル（mmproj）を同じフォルダーに入れてください。",
+  "Voice or speech to text: a .gguf made for audio.cpp. Other .gguf versions won't work. These run on the graphics card.":
+    "音声または音声認識：audio.cpp 用の .gguf。ほかの .gguf は使えません。グラフィックカードで動きます。",
+  "Find one": "探す",
+  "Fish Audio's voices take speech tags such as laughs and whispers:": "Fish Audio の音声は、笑いやささやきなどの音声タグに対応しています：",
+  "5 GB. Needs more than 8 GB of graphics memory for calls. Personal use only.":
+    "5 GB。通話には 8 GB を超えるグラフィックメモリが必要です。個人利用のみ。",
+  "10.5 GB. Needs about 12 GB of graphics memory. English and Japanese.":
+    "10.5 GB。約 12 GB のグラフィックメモリが必要です。英語と日本語。",
+  "17 GB or more, and more graphics memory than that. The newest.":
+    "17 GB 以上。グラフィックメモリはそれより多く必要です。最新のモデルです。",
+  "Speech to text, if the built-in ones don't suit you:": "内蔵の音声認識が合わない場合：",
+  "2.4 GB (q8_0). The full-size version of the built-in Nano. More accurate, but slower.":
+    "2.4 GB（q8_0）。内蔵の Nano のフルサイズ版です。より正確ですが、遅くなります。",
+  "0.9 GB. For 15 languages the Nano doesn't have, such as Russian, Hindi and Turkish.":
+    "0.9 GB。ロシア語、ヒンディー語、トルコ語など、Nano にない 15 言語に使えます。",
+  "%s (missing)": "%s（見つかりません）",
+  "Not a voice or speech-to-text model Rexclaw can use.": "Rexclaw で使える音声・音声認識モデルではありません。",
+  "Remove the voice %s?": "声「%s」を削除しますか？",
+  "%s in other languages": "%s のほかの言語",
+  "For Phonon:": "Phonon 用：",
+  "make a voice on Gradium's website, then import it here.": "Gradium のサイトで声を作り、ここに読み込みます。",
+  "Import a Phonon voice": "Phonon の声を読み込む",
+  "1. Sign in at studio.gradium.ai and make a voice, from a description or a recording.\n2. Choose Download for Phonon. You get a .safetensors file.\n3. Pick that file here.\n\nGradium's terms say what you may use the voice for.":
+    "1. studio.gradium.ai にサインインし、説明文か録音から声を作ります。\n2.「Download for Phonon」を選ぶと、.safetensors ファイルが手に入ります。\n3. そのファイルをここで選びます。\n\n声を何に使えるかは、Gradium の利用規約で確認してください。",
+  "For any companion": "すべてのコンパニオン",
+  "Any gender": "性別：すべて",
+  "Any accent": "アクセント：すべて",
+  "Any style": "スタイル：すべて",
+  "Female": "女性",
+  "Male": "男性",
+  "Anime-style": "アニメ風",
+  "Yours": "自分の声",
+  "American": "アメリカ",
+  "British": "イギリス",
+  "Canadian": "カナダ",
+  "Scottish": "スコットランド",
+  "Brazilian": "ブラジル",
+  "Spanish": "スペイン",
+  "Mexican": "メキシコ",
+  "Dutch": "オランダ",
+  "Norwegian": "ノルウェー",
+  "Swedish": "スウェーデン",
+  "Finnish": "フィンランド",
+  "Polish": "ポーランド",
+  "Arabic": "アラビア",
+  "Indian": "インド",
+  "Northern Irish": "北アイルランド",
+  "Search, e.g. warm": "検索（例：warm）",
+  "No voice matches.": "当てはまる声がありません。",
+  "Samples": "聞きくらべ",
+  "They say": "セリフ",
+  "Play all": "すべて再生",
+  "Play %s": "%s を再生",
+  "In use": "使用中",
+  "Use this voice": "この声を使う",
+  "For %s": "%s 向け",
+  "Voices for %s": "%s の声",
+  "English, Japanese and 12 other languages.": "英語、日本語、ほか 12 言語。",
+  "For older computers. English, Spanish, Italian or Portuguese, set in the voice setup.":
+    "古いコンピューター向け。英語、スペイン語、イタリア語、ポルトガル語から音声セットアップで選びます。",
+  "By NVIDIA. The lightest, made for voice characters.": "NVIDIA 製。いちばん軽く、音声キャラクター向けです。",
+  "By NVIDIA. Larger and better with tools. Needs about 4 GB of graphics memory.": "NVIDIA 製。大きめで、ツールをより上手に使います。ビデオメモリを約 4 GB 使います。",
+  "By Google. The model Bolt E2B is based on.": "Google 製。Bolt E2B の元になったモデルです。",
+  "Optional. Lets companions see your screen and pictures. On an 8 GB graphics card, set Context length to 32,000 in the voice setup.":
+    "任意。コンパニオンが画面や画像を見られるようになります。8 GB のグラフィックカードでは、音声セットアップの「コンテキスト長」を 32,000 にしてください。",
+  "Optional. Lets companions see your screen and pictures. Uses 1 GB more graphics memory.":
+    "任意。コンパニオンが画面や画像を見られるようになります。ビデオメモリをさらに 1 GB 使います。",
+  "By Gradium. The quickest, with 84 voices in 17 accents. English only.": "Gradium 製。いちばん速く、17 のアクセント、84 種類の声つき。英語のみです。",
+  "By Kyutai. Quick, natural voices. Can copy a recording.": "Kyutai 製。速くて自然な声。録音した声もまねられます。",
+  "By Zyphra. Copies a recording best. 43 languages, but slower to start.":
+    "Zyphra 製。録音した声にいちばんよく似ます。43 言語対応ですが、話し始めは遅めです。",
+  "Used for companions without a voice of their own for this setup. Automatic gives Eve, Ara, Rex, Leo and Sal a voice each.":
+    "このセットアップ用の声を設定していないコンパニオンに使います。「自動」にすると Eve、Ara、Rex、Leo、Sal にそれぞれ別の声が割り当てられます。",
+  "Add a voice setup that runs on this computer": "このコンピューターで動く音声セットアップを追加",
+  "%s of %s GB": "%s / %s GB",
+  "Download stopped. Starting it again goes on from where it was.": "ダウンロードを止めました。もう一度始めると続きから再開します。",
+  "Recommended": "おすすめ",
+  "made for %s tokens": "%s トークンまで対応",
+  "sees pictures": "画像を見られます",
+  "Too short for most companions: their instructions alone take about 18,000 tokens.": "ほとんどのコンパニオンには短すぎます。指示だけで約 18,000 トークンを使います。",
+  "Download the program that runs them": "モデルを動かすプログラムをダウンロード",
+  "Choose a recording": "録音を選ぶ",
+  "Add voice": "声を追加",
+  "Refresh": "更新",
+  "Context length (tokens)": "コンテキスト長（トークン）",
+  "How much the model holds at once: the companion's prompt, the conversation and the reply. Lower it when a big model is slow, since a longer one takes more of the graphics card's memory. A model made for less gets what it was made for.":
+    "モデルが一度に扱える量です。コンパニオンのプロンプト、会話、返答がすべて入ります。長いほどビデオメモリを多く使うため、大きなモデルが遅いときは下げてください。もっと短い長さ用のモデルには、そのモデルの上限が使われます。",
+  "A model the app runs on your processor. Nothing you say leaves this computer.": "アプリがプロセッサーで動かすモデルです。話した内容がこのコンピューターの外に出ることはありません。",
+  "A voice the app runs on your processor. Nothing is billed.": "アプリがプロセッサーで動かす声です。料金はかかりません。",
+  "A small model the app runs on your graphics card. Free and private, and much simpler than Grok: expect shorter memory for detail and more slips with tools.":
+    "アプリがグラフィックカードで動かす小型モデルです。無料でプライベートですが、Grok よりずっと単純です。細かいことを忘れやすく、ツールの失敗も多くなります。",
+  "Voice on this computer": "このコンピューターの声",
+  "Runs on": "実行先",
+  "Short spoken replies": "短い話し言葉の返答",
+  "The model's own switch for conversation: shorter answers without formatting. Turn it off for roleplay, for longer scenes with more description. Nemotron Bolt has it; other models ignore it.":
+    "モデル自体に備わった会話向けの切り替えです。書式なしの短い返答になります。ロールプレイではオフにすると、描写の多い長めの場面になります。対応しているのは Nemotron Bolt で、ほかのモデルでは無視されます。",
+  "The setup's default voice": "セットアップの既定の声",
   // Local models (DecisionLocalSettings.jsx).
   "Valen-Decision is an open decision model that runs on your own computer, so nothing it reads leaves it and nothing is billed. Like Jev it finds things on a screenshot. Each size is a separate download, kept in the app's data folder; pick the one your computer can hold (the larger ones judge better).":
     "Valen-Decision は、お使いのコンピューター上で動くオープンな判断モデルです。読み取った内容が外部に送られることはなく、料金もかかりません。Jev と同じく、スクリーンショット上のものを見つけられます。サイズごとに別途ダウンロードが必要で、アプリのデータフォルダーに保存されます。お使いのコンピューターに収まるものを選んでください（大きいほうが判断の精度は高くなります）。",
@@ -2749,6 +2883,16 @@ export const JA = {
   "jev-latest is TypeSafe's alias for their newest Jev release. Enter a version such as jev-1.13.0 to stay on it when a new one comes out. Test shows the version the name resolves to.":
     "jev-latest は TypeSafe の最新 Jev リリースを指すエイリアスです。jev-1.13.0 のようにバージョンを入力すると、新しいリリースが出てもそのバージョンを使い続けます。テストで、その名前が実際にどのバージョンを指すかを確認できます。",
   "Test": "テスト",
+  "Test TTS": "声をテスト",
+  "Test voice": "声をテスト",
+  "Only the voice: it speaks a line with the settings as they are here, saved or not.":
+    "声だけを試します。保存前でも、ここにある設定のまま一言話します。",
+  "Save the voice's connection first.": "先に声の接続を保存してください。",
+  "Hear this voice say a line, with the voice and speed picked here. No need to save first.":
+    "ここで選んだ声と速さで一言話すのを聞けます。先に保存する必要はありません。",
+  "Hi! This is how I sound. So, what are we doing today?": "こんにちは！こんな声で話します。さて、今日は何をしましょうか？",
+  "Hi, I'm %s. This is how I sound when we talk. So, what are we doing today?":
+    "こんにちは、%sです。お話しするときはこんな声です。さて、今日は何をしましょうか？",
   "first call": "初回",
   "then": "以降",
   "Used by: Expressive face and head, Automated background gestures, Live memory recall and picking who speaks next in a group call. Background gestures and group-call turn selection fall back to the turn director model without a decision model, and without an xAI key either to the quick model of your companion's voice setup brain.":
@@ -3225,6 +3369,8 @@ export const JA = {
     "MIT。歌声プロファイルを学習し、その声でボーカルを歌い直し、曲を音楽とボーカルに分離します（audio-separator のモデル）。",
   "MIT. Times the lyrics of imported songs and scores voice checkpoints.": "MIT。取り込んだ曲の歌詞のタイミングを取り、声のチェックポイントを採点します。",
   "Unlicense. Fetches songs from links.": "Unlicense。リンクから曲を取得します。",
+  "MIT. Searches the web for companions whose brain has no web search of its own. The way it is built follows Hermes Agent (Nous Research, MIT).":
+    "MIT。自前のウェブ検索を持たない頭脳のコンパニオンのためにウェブを検索します。作り方は Hermes Agent（Nous Research、MIT）にならっています。",
   "MIT / Apache-2.0. Sets up the Voice Lab's own Python environment.": "MIT / Apache-2.0。ボイスラボ専用の Python 環境を用意します。",
   // ── Voice Lab ────────────────────────────────────────────────────────
   "Voice Lab (singing voices)": "ボイスラボ（歌声）",

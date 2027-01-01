@@ -84,7 +84,7 @@ run it. You don't need Python, Node or Docker.
 |---|---|---|
 | The quickest start | A SuperGrok or X Premium subscription, or an xAI API key from [x.ai/api](https://x.ai/api) | **Settings → xAI connection**, then **Sign in with Grok** or paste the key |
 | OpenAI, Claude, Gemini, ElevenLabs, Fish Audio and others | An API key from that provider | **Settings → Models & providers → Add connection** |
-| Everything on your own computer | A local model server such as LM Studio or Ollama. No key. | The same page, with help in the [local models guide](docs/local-models.md) |
+| Everything on your own computer | One download button, or your own LM Studio or Ollama. No key. | The same page, under **This computer**, with help in the [local models guide](docs/local-models.md) |
 
 **3. Say hello.** Open **Voice**, pick a companion and press **Start**. Next
 time, press **Resume last** to carry on the same conversation.

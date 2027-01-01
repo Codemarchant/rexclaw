@@ -1,0 +1,10 @@
+[
+    {"id": "hana", "label": "Hana - bright, bubbly", "file": "hana.npy", "gender": "female"},
+    {"id": "mio", "label": "Mio - soft, gentle", "file": "mio.npy", "gender": "female"},
+    {"id": "rin", "label": "Rin - cool, teasing", "file": "rin.npy", "gender": "female"},
+    {"id": "akari", "label": "Akari - warm, velvety", "file": "akari.npy", "gender": "female"},
+    {"id": "kaito", "label": "Kaito - bright, spirited", "file": "kaito.npy", "gender": "male"},
+    {"id": "ren", "label": "Ren - low, quiet", "file": "ren.npy", "gender": "male"},
+    {"id": "daichi", "label": "Daichi - deep, steady", "file": "daichi.npy", "gender": "male"},
+    {"id": "nao", "label": "Nao - soft, androgynous", "file": "nao.npy", "gender": ""}
+]

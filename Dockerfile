@@ -25,6 +25,11 @@ RUN npm run build
 FROM python:3.12-slim
 WORKDIR /app
 
+# For the local models the app can download (server/local_models.py): their
+# programs are built against OpenMP, and Vulkan for a graphics card.
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 libvulkan1 \
+    && rm -rf /var/lib/apt/lists/*
+
 # Backend deps via the package itself (mirrors run.sh's `pip install -e .`),
 # then drop the site-packages copy of the app: server/db.py resolves assets/
 # and web/dist relative to the server package's location, so the app MUST run

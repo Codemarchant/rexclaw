@@ -3,8 +3,9 @@
 
     Connection  where engines live: a kind (engines.kinds()) plus its
                 connection fields — a server URL, an API key. Entered once,
-                shared by every setup. "xAI" is built in: it runs on the
-                app's xAI key and has no row.
+                shared by every setup. Two are built in and have no row:
+                "xAI" runs on the app's xAI key, "This computer" on models
+                the app downloaded (local_models.py).
     Setup       a named pipeline: for each stage (stt, llm, tts) a
                 connection plus that engine's setup fields (model, voice,
                 ...), and the turn-taking settings. "Grok Realtime" is built
@@ -28,12 +29,15 @@ others: the page gets True for "one is saved".
 """
 import json
 
+from .. import local_models
 from ..db import get_config
 from ..errors import UserError
 from . import engines as E
 
 REALTIME = 'realtime'
-XAI = 'xai'   # the built-in connection's id (and kind)
+XAI = 'xai'       # the built-in connections' ids (and kinds)
+LOCAL = 'local'
+BUILTIN = {XAI: 'xAI', LOCAL: 'This computer'}
 
 
 def _json(text):
@@ -45,8 +49,9 @@ def _json(text):
 
 
 def _connections(con):
-    """{id: {'id', 'name', 'kind', 'settings'}} including the built-in xAI."""
-    out = {XAI: {'id': XAI, 'name': 'xAI', 'kind': XAI, 'settings': {}, 'builtin': True}}
+    """{id: {'id', 'name', 'kind', 'settings'}} including the built-in ones."""
+    out = {key: {'id': key, 'name': name, 'kind': key, 'settings': {}, 'builtin': True}
+           for key, name in BUILTIN.items()}
     for r in con.execute('SELECT * FROM voice_connections ORDER BY sequence, id'):
         out[r['id']] = {'id': r['id'], 'name': r['name'], 'kind': r['kind'],
                         'settings': _json(r['settings'])}
@@ -54,7 +59,7 @@ def _connections(con):
 
 
 def _conn_id(value):
-    """A stored/posted connection reference: 'xai' or an int row id."""
+    """A stored/posted connection reference: a built-in id or an int row id."""
     if value == XAI or value is None:
         return XAI
     try:
@@ -97,6 +102,11 @@ class Setup:
         if self.realtime:
             return self.realtime[0].uses_xai_key
         return any(cls.uses_xai_key for cls, _ in self.stages.values())
+
+    def not_ready(self):
+        """Why its calls can't start yet, or '' (Engine.not_ready)."""
+        stages = [self.realtime] if self.realtime else self.stages.values()
+        return next(filter(None, (cls.not_ready(settings) for cls, settings in stages)), '')
 
     @property
     def call_connection(self):
@@ -207,6 +217,25 @@ def summary_limits(settings, config):
             int(settings.get('summary_consolidate_words', config['summary_consolidate_words']) or 0))
 
 
+def _stage_settings(cls, conn, saved):
+    """A stage's settings: what its connection and the setup saved, over the
+    engine's defaults."""
+    conn_fields = [f for f in cls.fields if f.scope == 'connection']
+    return cls.settle({**E.with_defaults(conn_fields, conn['settings']),
+                       **E.with_defaults(E.setup_fields(cls), saved)})
+
+
+def voice_stage(con, stage):
+    """(TtsEngine class, settings) for a voice stage as the Settings page
+    holds it, saved or not, {'connection', ...fields}; its connection must
+    be saved. {} is xAI's voice with the defaults: Grok Realtime's voices."""
+    conn = _connections(con).get(_conn_id(stage.get('connection')))
+    cls = E.engine_for('tts', conn['kind']) if conn else None
+    if cls is None:
+        raise UserError('Save the voice connection first.')
+    return cls, _stage_settings(cls, conn, stage)
+
+
 def _resolve_row(con, row, connections=None):
     connections = connections or _connections(con)
     stages_saved = _json(row['stages'])
@@ -221,10 +250,7 @@ def _resolve_row(con, row, connections=None):
             # back to xAI rather than failing the call.
             conn, cls = connections[XAI], E.engine_for(stage, XAI)
             saved = {}
-        conn_fields = [f for f in cls.fields if f.scope == 'connection']
-        settings = {**E.with_defaults(conn_fields, conn['settings']),
-                    **E.with_defaults(E.setup_fields(cls), saved)}
-        stages[stage] = (cls, settings)
+        stages[stage] = (cls, _stage_settings(cls, conn, saved))
         if stage == 'tts':
             tts_connection = conn['id']
     realtime, realtime_connection = None, None
@@ -245,8 +271,8 @@ def _resolve_row(con, row, connections=None):
         cls = E.engine_for(E.TEXT_LLM, conn['kind']) if conn else None
         if cls is not None:   # its connection gone: the brain stage takes text chat
             conn_fields = [f for f in cls.fields if f.scope == 'connection']
-            text_llm = (cls, {**E.with_defaults(conn_fields, conn['settings']),
-                              **E.with_defaults(E.setup_fields(cls), saved)})
+            text_llm = (cls, cls.settle({**E.with_defaults(conn_fields, conn['settings']),
+                                         **E.with_defaults(E.setup_fields(cls), saved)}))
     return Setup(row['id'], row['name'], stages, E.with_defaults(E.TURN_FIELDS, stages_saved.get('turn')),
                  tts_connection, realtime, realtime_connection, text_llm)
 
@@ -344,7 +370,7 @@ def save(con, payload):
     ids = {}   # posted id → row id
     keep = set()
     for i, c in enumerate(payload.get('connections') or []):
-        if c.get('builtin') or c.get('id') == XAI:
+        if c.get('builtin') or c.get('id') in BUILTIN:
             continue
         kind = c.get('kind')
         old = existing.get(_conn_id(c.get('id')))
@@ -354,7 +380,7 @@ def save(con, payload):
             ids[str(c.get('id'))] = old['id']
             keep.add(old['id'])
             continue
-        if kind not in kinds or kind == XAI:
+        if kind not in kinds or kind in BUILTIN:
             raise UserError(f'Unknown connection kind: {kind}')
         name = (c.get('name') or '').strip() or kinds[kind]['label']
         stored = dict(old['settings']) if old else {}
@@ -382,7 +408,7 @@ def save(con, payload):
         ids[str(c.get('id'))] = row_id
         keep.add(row_id)
     for cid in existing:
-        if cid != XAI and cid not in keep:
+        if cid not in BUILTIN and cid not in keep:
             con.execute('DELETE FROM voice_connections WHERE id = ?', (cid,))
 
     connections = _connections(con)
@@ -471,6 +497,7 @@ def save(con, payload):
             con.execute("UPDATE agents SET voice_setup = '' WHERE voice_setup = ?", (str(sid),))
             con.execute("UPDATE config SET default_voice_setup = ? WHERE default_voice_setup = ?",
                         (REALTIME, str(sid)))
+    local_models.setups_changed()
     return ids
 
 

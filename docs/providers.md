@@ -16,7 +16,9 @@ characters as they're used. Everything else is a **voice setup** you build in
 1. **Add connection**: a provider key or a local server, entered once.
    Presets cover OpenAI, Anthropic (Claude), Google Gemini, Groq, OpenRouter,
    DeepSeek, ElevenLabs, Fish Audio, Ollama, LM Studio, speaches and Kokoro-FastAPI.
-   Any other OpenAI-compatible server works too.
+   Any other OpenAI-compatible server works too. **This computer** is already
+   there: models Rexclaw downloads and runs itself. After downloading them, add
+   a voice setup that uses them ([guide](local-models.md#the-built-in-models)).
 2. **Add voice setup**: calls run either on a speech-to-speech model
    (OpenAI Realtime) or as three stages you mix freely:
 
@@ -26,7 +28,7 @@ characters as they're used. Everything else is a **voice setup** you build in
    | Brain | Grok, OpenAI, Claude, Gemini, DeepSeek, Groq, OpenRouter, or a local model (LM Studio, Ollama, llama.cpp, vLLM) |
    | Voice | Grok voices, OpenAI, Gemini, ElevenLabs, Fish Audio, or a local voice (Kokoro, speaches) |
 
-3. Press **Test** on the setup, then make it the **Default for companions**,
+3. Press **Test** on the setup (**Test TTS** plays only the voice), then make it the **Default for companions**,
    or pick it per companion under **Companions → Edit → Voice & brain**.
    A companion can have its own voice on each setup, and its text chat can
    run on the same brain (**Text chat brain**).
@@ -37,11 +39,13 @@ setups detect the end of your turn on your computer (Silero VAD + Smart
 Turn). A few things depend on the provider, and the companion editor badges
 each tool with what it needs:
 
-- **Web search and code execution** run at the brain's provider, so they
-  need a Grok, OpenAI (its own API) or Claude brain. A Gemini brain searches
-  with Google Search (no code execution) and shows Google's search
-  suggestions under the reply. X search is Grok only. Other brains, local
-  ones included, have none of them.
+- **Web search** works with every brain. Grok, OpenAI (its own API) and
+  Claude search at their provider; a Gemini brain searches with Google Search
+  and shows Google's search suggestions under the reply. For any other brain,
+  local ones included, Rexclaw searches public search engines itself, free
+  and without a key.
+- **Code execution** runs at the brain's provider, so it needs a Grok, OpenAI
+  (its own API) or Claude brain. X search is Grok only.
 - **MCP connections** work with any brain: Rexclaw connects to them itself.
 - **`delegate_task`** runs on the companion's own brain when that is OpenAI
   or Claude, otherwise on Grok.
@@ -52,8 +56,11 @@ each tool with what it needs:
 
 An xAI key is optional: on a setup with no xAI stage, calls, text chat,
 summaries and memory all run on that setup's providers, and with every stage
-on your own computer the conversations never leave the machine. Hardware,
-model picks and LM Studio settings are in
+on your own computer the conversations never leave the machine. Web search is
+the exception: with it on (the default), the words searched for and the pages
+opened go over the internet. Turn off **Web search** on the companion to keep
+everything local. The built-in downloads, hardware, model picks and LM Studio
+settings are in
 **[Running companions on local models](local-models.md)**.
 
 ## Venice AI (images and video)

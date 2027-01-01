@@ -13,6 +13,8 @@ import HeartbeatsPanel from "./HeartbeatsPanel.jsx";
 import CoachSection from "./CoachSection.jsx";
 import ReplyFilterSection from "./ReplyFilterSection.jsx";
 import ToolCooldownsDialog from "./ToolCooldownsDialog.jsx";
+import VoiceSamplesDialog from "./VoiceSamplesDialog.jsx";
+import { testLine } from "../lib/sample_lines";
 import CharacterSettingsDialog from "./CharacterSettingsDialog.jsx";
 import Pager, { usePager } from "./Pager.jsx";
 
@@ -190,10 +192,11 @@ const THIRD_PARTY_FLAGS = [
 // Tools the brain's provider runs itself (like remote MCP servers): xAI,
 // OpenAI's own API or Anthropic - which ones depends on the brain (the
 // setup's hosted_tools, LlmEngine.hosted_for). Every other tool is the
-// app's own and works with any brain.
+// app's own and works with any brain; so is the web search a brain gets
+// when its provider has none (server/search_tools.py).
 const GROK_BRAIN_FLAGS = [
     ["enable_web_search", "Web search",
-     "Lets the companion search the web (web_search) for current information (news, facts, prices) in both voice and text sessions. Searches are billed per search by the provider that runs them (xAI, OpenAI, Anthropic or Google). On a Gemini brain it is Google Search, and Google's search suggestions show under the reply."],
+     "Lets the companion search the web (web_search) for current information (news, facts, prices) in both voice and text sessions. Searches are billed per search by the provider that runs them (xAI, OpenAI, Anthropic or Google). On a Gemini brain it is Google Search, and Google's search suggestions show under the reply. For any other brain, local ones included, the app searches public search engines itself: free, no key, and only what is searched for leaves this computer."],
     ["enable_x_search", "X search",
      "Lets the companion search posts on X (Twitter) in both voice and text sessions (x_search). Searches are billed by xAI per call."],
     ["enable_code_execution", "Code execution (text)",
@@ -221,7 +224,7 @@ const TOOL_NEEDS = {
     enable_create_outfit: ["mixed", "xAI, Venice or ComfyUI", "Follows create_image's engine (Settings → Image and video generation): Grok Imagine with your xAI API key, Venice AI's image edit model, or your ComfyUI's image-edit workflow."],
     enable_create_character: ["mixed", "xAI, Venice or ComfyUI", "Follows create_image's engine (Settings → Image and video generation): Grok Imagine with your xAI API key, Venice AI's image and image edit models, or your ComfyUI's text-to-image and image-edit workflows."],
     enable_local_tasks: ["xai", "xAI account", "The Grok Build CLI signs in to your xAI account."],
-    enable_web_search: ["grok", "xAI · OpenAI · Claude", PROVIDER_TIP],
+    enable_web_search: ["mixed", "xAI · OpenAI · Claude · local", "Runs at the brain's provider for xAI, OpenAI's own API, Claude and Gemini. For any other brain, local ones included, the app does the searching."],
     enable_x_search: ["grok", "Grok brain", "Runs inside xAI's Grok models: only a companion whose brain is Grok has it."],
     enable_code_execution: ["grok", "xAI · OpenAI · Claude", PROVIDER_TIP],
 };
@@ -234,6 +237,46 @@ const HOMEWORK_TYPES = {
     unveil: ["Unveiling", "Cut a covered picture or video free, piece by piece. Needs Image & video tools."],
     rush: ["Heart Rush", "A shooter with them as the hero: levels, powers, bosses, and a high score to beat."],
 };
+
+// Speaks one line in the voice picked in the form, saved or not. Pressed
+// while the line plays, it stops it.
+function TestVoiceButton({ request }) {
+    const [state, setState] = useState("idle"); // idle | busy | playing
+    const audio = useRef(null);
+    const closed = useRef(false);
+    useEffect(() => {
+        closed.current = false;
+        return () => { closed.current = true; audio.current?.pause(); };
+    }, []);
+    const press = async () => {
+        if (state === "playing") {
+            audio.current.pause();
+            setState("idle");
+            return;
+        }
+        setState("busy");
+        try {
+            const result = await rpc("/api/voice/pipeline/test_voice", request);
+            if (!result.audio) throw new Error(result.tts?.error);
+            if (closed.current) return;
+            audio.current = new Audio(result.audio);
+            audio.current.onended = () => setState("idle");
+            await audio.current.play();
+            setState("playing");
+        } catch (e) {
+            if (closed.current) return;
+            notification.add(e?.message || _t("The test failed."), { type: "danger" });
+            setState("idle");
+        }
+    };
+    return (
+        <button className="btn btn-light" style={{ border: "1px solid #cbd5e1" }}
+                onClick={press} disabled={state === "busy"}
+                title={_t("Hear this voice say a line, with the voice and speed picked here. No need to save first.")}>
+            <i className={`fa ${{ idle: "fa-volume-up", busy: "fa-spinner fa-spin", playing: "fa-stop" }[state]}`} /> {_t("Test voice")}
+        </button>
+    );
+}
 
 export default function CompanionsView({ active }) {
     const [agents, setAgents] = useState([]);
@@ -734,6 +777,39 @@ export default function CompanionsView({ active }) {
     );
 }
 
+/** Prompt advice for calls that think on a model the app runs itself. The
+ *  quoted lines are the stock companions' (server/seeds.py), in English as
+ *  they are there. Measured on Bolt E2B with Eve's whole call prompt
+ *  (2027-01-01): actions narrated in 12 of 12 replies as it ships, 0 of 15
+ *  with these edits, 14 of 15 with the text mode line left in. */
+function LocalBrainPromptNote() {
+    return (
+        <details className="text-muted small" style={{ margin: "0.5rem 0 0.75rem" }}>
+            <summary style={{ cursor: "pointer" }}>
+                <i className="fa fa-lightbulb-o" /> {_t("This brain is a small local model: suggested changes to the system prompt")}
+            </summary>
+            <p style={{ margin: "0.4rem 0" }}>
+                {_t("Small models tend to read their actions out loud on calls (\"I lean forward and smile...\"). These changes to Conversational style in the system prompt stop most of it. The lines are from the built-in companions; one you wrote yourself may word them differently.")}
+            </p>
+            <ol style={{ margin: 0, paddingLeft: "1.2rem" }}>
+                <li>
+                    {_t("Replace the line that starts \"%s\" with:", "On a voice call, narrating your actions comes second")}
+                    <br />
+                    <code style={{ userSelect: "all", whiteSpace: "normal" }}>
+                        - On a voice call, everything you write is read aloud, so write only the words you say: no actions, gestures, expressions or looks described, in asterisks or otherwise.
+                    </code>
+                </li>
+                <li>{_t("Remove the line \"%s\"", "In text mode (not on voice calls), italicize actions.")}</li>
+                <li>{_t("In the Length line, remove \"%s\"", "and be descriptive about actions")}</li>
+                <li>{_t("In the line about expressing emotions, remove the sentence that starts \"%s\"", "When you're with the user, take the lead physically")}</li>
+            </ol>
+            <p style={{ margin: "0.4rem 0 0" }}>
+                {_t("Text chat uses the same prompt, so they will describe less there too. To keep the original for Grok, duplicate the companion and change the copy.")}
+            </p>
+        </details>
+    );
+}
+
 /** Shared form body for both "edit companion" and "new companion". Controlled
  *  entirely by the parent's editingAgent state. */
 function AgentEditorFields({ editingAgent, setEditingAgent, avatars, voiceSetups, saving, saveAgent, dirty,
@@ -763,6 +839,7 @@ function AgentEditorFields({ editingAgent, setEditingAgent, avatars, voiceSetups
     // The "Tool cooldowns" dialog, and how many tools have one (its button).
     const [cooldownsOpen, setCooldownsOpen] = useState(false);
     const [charactersOpen, setCharactersOpen] = useState(false);
+    const [samplesOpen, setSamplesOpen] = useState(false);
     const cooldownCount = (() => {
         try { return Object.keys(JSON.parse(editingAgent.tool_cooldowns || "{}")).length; } catch { return 0; }
     })();
@@ -783,8 +860,10 @@ function AgentEditorFields({ editingAgent, setEditingAgent, avatars, voiceSetups
     const flagLabels = (hosted, flags) => GROK_BRAIN_FLAGS
         .filter(([key]) => flags.includes(key) && !hosted.includes(HOSTED_TOOL_OF[key]))
         .map(([, label]) => _t(label)).join(", ");
-    const callsMissing = flagLabels(callsHosted, ["enable_web_search", "enable_x_search"]);
-    const textMissing = flagLabels(textHosted, Object.keys(HOSTED_TOOL_OF));
+    // Web search is only ever missing on a speech-to-speech call: any other
+    // brain without one gets the app's own.
+    const callsMissing = flagLabels(callsHosted, [...(voiceSetup?.call_model ? ["enable_web_search"] : []), "enable_x_search"]);
+    const textMissing = flagLabels(textHosted, ["enable_x_search", "enable_code_execution"]);
     // agents.pipeline_voice: {voice connection id: voice} (setups.pipeline_voice).
     const setupVoices = (() => {
         try {
@@ -792,6 +871,10 @@ function AgentEditorFields({ editingAgent, setEditingAgent, avatars, voiceSetups
             return v && typeof v === "object" && !Array.isArray(v) ? v : {};
         } catch { return {}; }
     })();
+    const setSetupVoice = (voice) => setEditingAgent({
+        ...editingAgent,
+        pipeline_voice: JSON.stringify({ ...setupVoices, [voiceSetup.tts_connection]: voice }),
+    });
     // agents.speech_tag_guides: {voice connection id: text}, what this
     // companion is taught about a voice's own tags (setups.companion_tag_guide).
     // A connection without an entry shows (and uses) its engine's built-in
@@ -808,6 +891,18 @@ function AgentEditorFields({ editingAgent, setEditingAgent, avatars, voiceSetups
         const next = text === undefined || text === fallback ? rest : { ...rest, [connection]: text };
         setEditingAgent({ ...editingAgent, speech_tag_guides: Object.keys(next).length ? JSON.stringify(next) : "" });
     };
+    // Under the row that picks the call voice. Not for a speech-to-speech
+    // model, which speaks only inside a call.
+    const testVoice = voiceSetup && !voiceSetup.call_model && (
+        <TestVoiceButton request={{
+            setup_id: voiceSetup.value,
+            grok_voice: editingAgent.voice,
+            setup_voice: setupVoices[voiceSetup.tts_connection] || "",
+            speed: editingAgent.voice_speed,
+            text: testLine(voiceSetup.voices,
+                _t("Hi, I'm %s. This is how I sound when we talk. So, what are we doing today?", editingAgent.name || "")),
+        }} />
+    );
     // One tool switch, with a badge when it needs xAI (TOOL_NEEDS).
     const flagBox = ([key, label, tooltip]) => {
         const need = TOOL_NEEDS[key];
@@ -1067,20 +1162,26 @@ function AgentEditorFields({ editingAgent, setEditingAgent, avatars, voiceSetups
                         </div>
                     </div>
                 )}
+                {voiceSetup?.local_brain && <LocalBrainPromptNote />}
                 <div className="rx_row">
                     {voiceSetup?.tts_connection && (
                         <div>
                             <label title={_t("This companion's voice on this setup's voice server. Kept per server, so switching setups never sends it to a different engine. Leave empty for the setup's default voice.")}>
                                 {_t(voiceSetup.voice_hint)}
                             </label>
-                            <input type="text" value={setupVoices[voiceSetup.tts_connection] || ""}
-                                   placeholder={voiceSetup.default_voice
-                                       ? _t("%s (the setup's default)", voiceSetup.default_voice)
-                                       : voiceSetup.needs_voice ? _t("required - this setup has no default voice") : ""}
-                                   onChange={(ev) => setEditingAgent({
-                                       ...editingAgent,
-                                       pipeline_voice: JSON.stringify({ ...setupVoices, [voiceSetup.tts_connection]: ev.target.value }),
-                                   })} />
+                            {voiceSetup.voices?.length ? (
+                                <select value={setupVoices[voiceSetup.tts_connection] || ""}
+                                        onChange={(ev) => setSetupVoice(ev.target.value)}>
+                                    <option value="">{_t("The setup's default voice")}</option>
+                                    {voiceSetup.voices.map(([v, label]) => <option key={v} value={v}>{_t(label)}</option>)}
+                                </select>
+                            ) : (
+                                <input type="text" value={setupVoices[voiceSetup.tts_connection] || ""}
+                                       placeholder={voiceSetup.default_voice
+                                           ? _t("%s (the setup's default)", voiceSetup.default_voice)
+                                           : voiceSetup.needs_voice ? _t("required - this setup has no default voice") : ""}
+                                       onChange={(ev) => setSetupVoice(ev.target.value)} />
+                            )}
                         </div>
                     )}
                     {/* On another engine's voice, calls and voice messages use that
@@ -1129,6 +1230,22 @@ function AgentEditorFields({ editingAgent, setEditingAgent, avatars, voiceSetups
                         </div>
                     )}
                 </div>
+                {testVoice && (
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "0.5rem", marginTop: "0.6rem" }}>
+                        {testVoice}
+                        {!!voiceSetup.voices?.length && (
+                            <button className="btn btn-light" style={{ border: "1px solid #cbd5e1" }} onClick={() => setSamplesOpen(true)}>
+                                <i className="fa fa-list" /> {_t("Samples")}
+                            </button>
+                        )}
+                        {samplesOpen && (
+                            <VoiceSamplesDialog title={_t("Voices for %s", editingAgent.name || "")} voices={voiceSetup.voices}
+                                                request={(voice) => ({ setup_id: voiceSetup.value, setup_voice: voice, speed: editingAgent.voice_speed })}
+                                                selected={setupVoices[voiceSetup.tts_connection]} onPick={setSetupVoice}
+                                                onClose={() => setSamplesOpen(false)} />
+                        )}
+                    </div>
+                )}
                 <label title={_t("Names and words this companion's conversations use, so your speech is transcribed with the right spelling on voice calls — people, places, in-jokes, game words. Comma-separated, up to 100 terms of 50 characters each. Leave empty for none.")}>
                     {_t("Transcription key terms (comma-separated)")}
                 </label>

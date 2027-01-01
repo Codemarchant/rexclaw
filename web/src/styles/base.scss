@@ -383,6 +383,7 @@ body {
 
     // Settings → Voice setups (VoiceSetupsSettings.jsx).
     .rx_pipeline_heading { margin: 1.25rem 0 0.25rem; font-size: 0.9rem; }
+    .rx_local_part { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid #e2e8f0; }
     .rx_pipeline_list {
         display: flex;
         flex-direction: column;
@@ -1499,6 +1500,50 @@ body {
 }
 
 // "See all models" — wider dialog with a scrolling, grouped id list.
+.rx_dialog--voices {
+    max-width: 38rem;
+    display: flex;
+    flex-direction: column;
+    max-height: 90vh;
+    select { width: 100%; }
+    .rx_voices_line {
+        display: flex;
+        gap: 0.4rem;
+        select + select { flex: 1; min-width: 0; }
+        select:not(:only-child):first-child { width: auto; }
+    }
+    .rx_voices_bar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.4rem;
+        margin: 0.75rem 0;
+        select { width: auto; }
+        input { flex: 1 1 8rem; width: auto; min-width: 0; }
+    }
+    .rx_voices_all { margin-left: auto; }
+    ul {
+        list-style: none;
+        margin: 0 0 1rem;
+        padding: 0;
+        overflow: auto;
+        min-height: 0;
+        border: 1px solid #e2e8f0;
+        border-radius: 0.5rem;
+    }
+    li {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.4rem 0.75rem;
+        font-size: 0.9rem;
+        & + li { border-top: 1px solid #f1f5f9; }
+        &.is-on { background: #eff6ff; }
+        > span:nth-child(2) { flex: 1; min-width: 0; }
+        .btn { flex: 0 0 auto; }
+    }
+    .rx_voices_picked { font-size: 0.82rem; color: #15803d; white-space: nowrap; }
+}
 .rx_dialog--models {
     max-width: 40rem;
     .rx_models_body {

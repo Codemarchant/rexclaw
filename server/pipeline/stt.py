@@ -2,6 +2,7 @@
 """Speech-to-text engines."""
 import asyncio
 import base64
+import functools
 import json
 import logging
 import re
@@ -10,7 +11,7 @@ from urllib.parse import urlencode
 import httpx
 import numpy as np
 
-from .. import xai_oauth
+from .. import local_models, xai_oauth
 from .audio import VAD_RATE, float_to_wav_bytes
 from .engines import (API_KEY, GEMINI_KEY, GEMINI_URL, OPENAI_CLOUD_KEY, OPENAI_CLOUD_URL, OPENAI_URL, SERVES,
                       Field, SttEngine, SttStream, gemini_error)
@@ -302,6 +303,57 @@ class OpenAiStt(SttEngine):
         await self._http.aclose()
 
 
+class LocalStt(OpenAiStt):
+    """A speech-to-text model the app downloaded and runs itself
+    (local_models.py), through the OpenAI routes its server speaks."""
+    id = 'local'
+    label = 'This computer'
+    kind_label = 'This computer'
+    description = 'A model the app runs on your processor. Nothing you say leaves this computer.'
+    fields = (
+        Field('model', 'Model', 'select', local_models.default_model('stt'),
+              options=functools.partial(local_models.model_options, 'stt'),
+              help='Download it under Connections → This computer first.'),
+        Field('language', 'Language', 'text', '', placeholder='auto',
+              help='Optional ISO code (en, ja, ...). Leave empty to detect it.'),
+        Field('partial_ms', 'Live words while you talk (ms, 0 = off)', 'number', 0,
+              help='Re-transcribes what you have said so far at this interval, for the '
+                   'features that follow your words as you speak. Each pass uses the '
+                   'processor the voice also runs on.'),
+    )
+
+    def __init__(self, settings, config):
+        super().__init__(settings, config)
+        self._plain = True   # its server has no verbose_json scores
+        self._warmed = False
+
+    @classmethod
+    def not_ready(cls, settings):
+        return local_models.not_ready('stt', settings.get('model'))
+
+    def _hints(self, keyterms):
+        hints = super()._hints(keyterms)
+        model = local_models.get(self.model_name) or {}
+        if model.get('language'):   # a model that can't detect the language
+            hints.setdefault('language', model['language'])
+        # One that names languages by region (ja-JP) doesn't know the bare code.
+        known, asked = model.get('languages') or (), hints.get('language')
+        if asked and asked not in known:
+            hints['language'] = next((code for code in known if code.startswith(f'{asked}-')), asked)
+        return hints
+
+    async def warm(self):
+        # Loads the model: half a second of silence is the smallest request.
+        if self._warmed:
+            return
+        self._warmed = True
+        await self.transcribe(np.zeros(VAD_RATE // 2, np.float32))
+
+    async def transcribe(self, audio16k, *, keyterms=()):
+        async with local_models.using_async(self.model_name) as self.settings['base_url']:
+            return await super().transcribe(audio16k, keyterms=keyterms)
+
+
 class OpenAiCloudStt(OpenAiStt):
     """OpenAI's own transcription. gpt-transcribe is OpenAI's recommended
     model (speech-to-text guide, 2026-10-02): it takes the key terms as
@@ -553,4 +605,4 @@ class GeminiStt(SttEngine):
         await self._http.aclose()
 
 
-ENGINES = [XaiStt, OpenAiStt, OpenAiCloudStt, ElevenLabsStt, GeminiStt]
+ENGINES = [XaiStt, LocalStt, OpenAiStt, OpenAiCloudStt, ElevenLabsStt, GeminiStt]

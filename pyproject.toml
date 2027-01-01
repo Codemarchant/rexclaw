@@ -35,6 +35,8 @@ dependencies = [
     "yt-dlp[default]>=2026.8.19",
     "deno>=2.5",
     "av>=14",
+    # Web search for brains without their own (server/search_tools.py).
+    "ddgs>=9.16",
 ]
 
 [project.scripts]

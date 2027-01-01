@@ -108,7 +108,8 @@ def setup_options(con=Depends(db_con)):
     companion wrote instead is keyed by `tts_connection` too, see
     setups.companion_tag_guide). `hosted_tools`: the provider-run tools
     (web_search, x_search, code_interpreter, mcp) its brain takes
-    (LlmEngine.hosted_for)."""
+    (LlmEngine.hosted_for). `local_brain`: calls think on a model the app
+    runs itself, which the editor has prompt advice for."""
     config = get_config(con)
     options = [{'value': setups.REALTIME, 'label': 'Grok Realtime', 'voice_hint': None, 'tts_connection': None,
                 'brain': 'Grok Voice (realtime)', 'brain_is_xai': True, 'speech_tags': True,
@@ -136,17 +137,21 @@ def setup_options(con=Depends(db_con)):
         # setup's own text chat brain when it has one, else the call brain
         # (`call_hosted_tools` are the call brain's either way).
         call_hosted = list(llm_cls.hosted_for(llm_settings))
+        local_brain = llm_cls.id == 'local'
         llm_cls, llm_settings = setup.text_brain
         options.append({'value': str(row['id']), 'label': row['name'],
                         'voice_hint': None if grok_voice else tts_cls.voice_hint,
                         'tts_connection': None if grok_voice else str(setup.tts_connection),
+                        # Known voices of the setup's voice model: a list to
+                        # pick from instead of a name to type.
+                        'voices': tts_cls.voices().get(tts_settings.get('model')) or [],
                         'default_voice': '' if grok_voice else tts_settings.get('voice') or '',
                         'needs_voice': not grok_voice and tts_cls.needs_voice,
                         'tts_label': tts_cls.label, 'tag_guide': tts_cls.tag_guide(tts_settings),
                         'brain': ' · '.join(filter(None, [llm_cls.label, llm_settings.get('model')])),
                         'brain_is_xai': llm_cls.uses_xai_key, 'speech_tags': bool(tts_cls.speech_tags),
                         'hosted_tools': list(llm_cls.hosted_for(llm_settings)),
-                        'call_hosted_tools': call_hosted})
+                        'call_hosted_tools': call_hosted, 'local_brain': local_brain})
     # has_xai_key: whether a Grok voice can be used at all (videos, songs)
     # by a companion whose calls speak in another engine's voice.
     return {'default': config['default_voice_setup'] or setups.REALTIME, 'options': options,
@@ -154,6 +159,7 @@ def setup_options(con=Depends(db_con)):
 
 
 TEST_LINE = 'Hi! This is how I sound on the voice pipeline.'
+CALL_RATE = 24000   # the sample rate calls play at
 
 
 @router.post('/api/voice/pipeline/test')
@@ -211,6 +217,44 @@ async def pipeline_test(payload: dict = Body(default={})):
     return out
 
 
+@router.post('/api/voice/pipeline/test_voice')
+async def pipeline_test_voice(payload: dict = Body(default={})):
+    """Speak one line, to hear a voice without running the rest of its setup.
+    Either `stage`, a voice stage as the Settings page holds it, or
+    `setup_id`, a saved setup (or 'realtime'), with the companion's own
+    picks: `grok_voice`, `setup_voice` (its voice on that connection) and
+    `speed`. `text` is the line."""
+    con = connect()
+    try:
+        config = get_config(con)
+        setup = None if payload.get('setup_id') in (None, setups.REALTIME) else setups.get(con, payload['setup_id'])
+        cls, settings = setup.stages['tts'] if setup else setups.voice_stage(con, payload.get('stage') or {})
+    finally:
+        con.close()
+    problem = cls.not_ready(settings)
+    if problem:
+        raise UserError(problem)
+    if cls.uses_xai_key and not config['xai_api_key']:
+        raise UserError('Set your xAI API key first - this voice runs on it.')
+    voice = cls.voice_for(settings, payload.get('grok_voice') or 'eve', str(payload.get('setup_voice') or '').strip())
+    if cls.needs_voice and not voice:
+        raise UserError('Pick a voice first - this engine has no default one.')
+    try:
+        speed = max(0.7, min(1.5, float(payload.get('speed') or 1.0)))
+    except (TypeError, ValueError):
+        speed = 1.0
+    tts = cls(settings, config)
+    try:
+        result, audio = await _test_tts(tts, voice, line=str(payload.get('text') or TEST_LINE)[:300],
+                                        speed=speed, rate=CALL_RATE)
+    finally:
+        await tts.close()
+    if audio is None:
+        return {'tts': result}
+    return {'tts': result, 'audio': 'data:audio/wav;base64,' + base64.b64encode(
+        float_to_wav_bytes(audio, CALL_RATE)).decode('ascii')}
+
+
 def _test_realtime(realtime):
     cls, settings = realtime
     t0 = time.perf_counter()
@@ -246,21 +290,22 @@ async def _test_llm(llm):
             **({} if text.strip() else {'error': 'The model answered with no text.'})}
 
 
-async def _test_tts(tts, voice):
+async def _test_tts(tts, voice, line=TEST_LINE, speed=1.0, rate=VAD_RATE):
+    """(result, samples at `rate` or None). The transcriber hears the line
+    at VAD_RATE; a person should hear it as on a call (CALL_RATE)."""
     t0 = time.perf_counter()
     first = None
     pieces = []
-    to16k = {}
-
-    def take(samples, rate):
-        if rate not in to16k:
-            to16k[rate] = Resampler(rate, VAD_RATE)
-        pieces.append(to16k[rate](samples))
+    resamplers = {}
 
     try:
-        async for samples, rate in tts.synthesize(TEST_LINE, voice=voice, speed=1.0, rate=24000):
+        async for samples, made_at in tts.synthesize(line, voice=voice, speed=speed, rate=CALL_RATE):
             first = first or time.perf_counter()
-            take(samples, rate)
+            if made_at not in resamplers:
+                resamplers[made_at] = Resampler(made_at, rate)
+            pieces.append(resamplers[made_at](samples))
+        for resampler in resamplers.values():
+            pieces.append(resampler(np.zeros(0, np.float32), last=True))
     except Exception as e:
         return {'ok': False, 'error': str(e), 'voice': voice}, None
     done = time.perf_counter()
@@ -268,7 +313,7 @@ async def _test_tts(tts, voice):
     if not audio.size:
         return {'ok': False, 'error': 'No audio came back.', 'voice': voice}, None
     return {'ok': True, 'voice': voice, 'first_ms': round(((first or done) - t0) * 1000),
-            'total_ms': round((done - t0) * 1000), 'seconds': round(audio.size / VAD_RATE, 2)}, audio
+            'total_ms': round((done - t0) * 1000), 'seconds': round(audio.size / rate, 2)}, audio
 
 
 async def _test_stt(stt, audio16k):

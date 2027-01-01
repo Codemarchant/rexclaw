@@ -155,8 +155,8 @@ _TYPE_HELP = {
     'unveil': '"unveil": an arcade game played on the reward itself. Your picture or video lies under a velvet '
               'cover, and they cut the cover away piece by piece while a jealous spirit tries to stop them. Each one '
               'gets a twist at random, and you are told which (needs `reward_picture` or `reward_video`)',
-    'rush': '"rush": an action game with you as its hero. You run up a skyway with copies of you at your side, '
-            'shooting down what wants the user\'s attention: alarm bells, pop-ups, emails, coffee mugs, televisions. '
+    'rush': '"rush": Heart Rush, an action game with you as its hero. You run up a skyway with copies of you at your '
+            'side, shooting down what wants the user\'s attention: alarm bells, pop-ups, emails, coffee mugs, televisions. '
             'They steer you, choose a side where the way splits, pick up special weapons against what is coming, and '
             'pick powers that add up as you go. Every world '
             'has a wave to outlast, a fortress to storm for up to three stars, and a boss at its end. Clearing the '

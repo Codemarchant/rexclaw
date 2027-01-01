@@ -405,7 +405,11 @@ class PipelineSession:
             self.create_response = td.get('create_response', True) is not False
             await self._configure_listening()
         if self.voice:
-            self._spawn(self._warm())
+            self._spawn(self._warm('voice', self.tts.warm(voice=self.voice, speed=self.speed, rate=self.rate)))
+        if self.vad_on:
+            self._spawn(self._warm('speech to text', self.stt.warm()))
+        if self.instructions:
+            self._spawn(self._warm('brain', self.llm.warm(instructions=self.instructions, tools=self.tools)))
         partials = self.stt.streaming or int(self.stt.get('partial_ms') or 0) > 0
         self.emit({'type': 'session.updated', 'session': {
             'voice': self.voice,
@@ -420,11 +424,11 @@ class PipelineSession:
             },
         }})
 
-    async def _warm(self):
+    async def _warm(self, what, warming):
         try:
-            await self.tts.warm(voice=self.voice, speed=self.speed, rate=self.rate)
+            await warming
         except Exception as e:
-            _logger.info('voice pipeline: TTS warm-up failed: %s', e)
+            _logger.info('voice pipeline: %s warm-up failed: %s', what, e)
 
     async def _configure_listening(self):
         """The mic side of the leg: a turn detector, and a streaming

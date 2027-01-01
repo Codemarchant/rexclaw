@@ -334,7 +334,7 @@ def _run_multi_agent_turn(con, svc, config, agent, task_session, task,
         svc._env_preamble(config)
         + svc._appearance_section(con, agent)
         + svc._render_prompt(agent)
-        + svc._env_postamble(con, agent, mode='text')
+        + svc._env_postamble(con, agent, mode='text', app_search=False)
     )
     input_items = svc._replay_text_messages(con, task_session)
     content = [{'type': 'input_text', 'text': task}] + file_blocks

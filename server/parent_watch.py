@@ -65,7 +65,11 @@ def _watch(pid: int):
     # Hard exit on purpose: uvicorn's graceful shutdown waits on open
     # WebSockets that no longer have a window behind them. SQLite writes are
     # transactional, so nothing is left half-written.
-    os._exit(0)
+    try:
+        from . import local_models
+        local_models.stop_all()   # other people's programs: they don't watch us
+    finally:
+        os._exit(0)
 
 
 def start_if_configured():

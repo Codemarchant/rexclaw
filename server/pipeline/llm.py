@@ -1,6 +1,9 @@
 # Copyright 2026 Codemarchant
 """Brain engines: a streamed reply with tool calls, from the conversation
 the realtime protocol built up (see session.py for the item shapes)."""
+import asyncio
+import contextlib
+import functools
 import hashlib
 import json
 import logging
@@ -14,7 +17,8 @@ from urllib.parse import urlparse
 
 import httpx
 
-from .. import xai_oauth
+from .. import local_models, xai_oauth
+from ..errors import UserError
 from .engines import (API_KEY, GEMINI_KEY, GEMINI_URL, OPENAI_CLOUD_KEY, OPENAI_CLOUD_URL, OPENAI_URL, SERVES,
                       Field, LlmEngine, conversation_fields, json_field)
 
@@ -819,6 +823,213 @@ class OpenAiLlm(LlmEngine):
 
     async def close(self):
         await self._http.aclose()
+
+
+class _WrittenCalls:
+    """Tool calls a Gemma 4 model wrote into its reply without the marker
+    that makes llama.cpp read them as calls: `set_emotion{emotion:<|"|>happy
+    <|"|>}`, in the model's own call syntax. Bolt E2B did it in 17 of 64
+    replies to a stock companion's prompt (2026-12-31). They are the calls
+    it meant, so they run as calls, at their place in the reply; anything
+    that doesn't parse as one stays text. Some come in square brackets,
+    `[move_around{action: "wander"}]`, which go with the call."""
+    _MAX_CHARS = 4000   # a "name{" never closed is only text after this much
+
+    def __init__(self, names):
+        self.names = set(names)
+        listed = '|'.join(sorted(map(re.escape, names), key=len, reverse=True))
+        self._start = re.compile(r'\[?(?:<\|tool_call>)?(?:\bcall:)?\b(%s)\s*\{' % listed) if names else None
+        # A tool without arguments also comes as "continue_after_beat:true".
+        bare = '|'.join(re.escape(n) for n in names if '_' in n)
+        self._bare = re.compile(r'\b(%s)\s*:\s*true\b' % bare) if bare else None
+        self._buf = ''
+
+    @staticmethod
+    def _end(text, at):
+        """Where the braces opened at `at` close, outside strings; -1 = not yet."""
+        depth, i = 0, at
+        while i < len(text):
+            if text.startswith('<|"|>', i):
+                i = text.find('<|"|>', i + 5)
+                if i < 0:
+                    return -1
+                i += 5
+                continue
+            depth += {'{': 1, '}': -1}.get(text[i], 0)
+            i += 1
+            if depth == 0:
+                return i
+        return -1
+
+    @staticmethod
+    def _arguments(body):
+        """Gemma's {key:<|"|>text<|"|>,n:1} as JSON text, or None."""
+        parts = body.split('<|"|>')   # odd ones are inside strings
+        for i, part in enumerate(parts):
+            parts[i] = json.dumps(part, ensure_ascii=False) if i % 2 else \
+                re.sub(r'([{,]\s*)([A-Za-z_]\w*)\s*:', r'\1"\2":', part)
+        text = ''.join(parts)
+        try:
+            return text if isinstance(json.loads(text), dict) else None
+        except ValueError:
+            return None
+
+    def feed(self, text):
+        self._buf += text
+        return self._take(final=False)
+
+    def flush(self):
+        return self._take(final=True)
+
+    def _take(self, final):
+        if self._start is None:
+            out, self._buf = [('text', self._buf)] if self._buf else [], ''
+            return out
+        out, pos = [], 0
+
+        def say(until):
+            said = pos
+            for m in self._bare.finditer(self._buf, pos, until) if self._bare else ():
+                if self._buf[said:m.start()]:
+                    out.append(('text', self._buf[said:m.start()]))
+                out.append(('call', m.group(1), '{}'))
+                said = m.end()
+            if self._buf[said:until]:
+                out.append(('text', self._buf[said:until]))
+
+        hold, seek = len(self._buf), 0
+        while m := self._start.search(self._buf, seek):
+            end = self._end(self._buf, m.end() - 1)
+            # Its closing marker may still be on the way.
+            if end < 0 or (not final and '<tool_call|>'.startswith(self._buf[end:])):
+                if not final and len(self._buf) - m.start() < self._MAX_CHARS:
+                    hold = m.start()
+                    break
+                seek = m.end()
+                continue
+            arguments = self._arguments(self._buf[m.end() - 1:end])
+            seek = end
+            if arguments is None:
+                continue
+            say(m.start())
+            out.append(('call', m.group(1), arguments))
+            pos = end + len('<tool_call|>') if self._buf.startswith('<tool_call|>', end) else end
+            if self._buf[m.start()] == '[' and self._buf.startswith(']', pos):
+                pos += 1
+            seek = pos
+        if not final and hold == len(self._buf):
+            # The last word may be a tool's name, or its marker, half written.
+            tail = re.search(r'\[?(?:<[|a-z_]*>?)?(?:call:)?([A-Za-z_]*)\s*(?::\s*[a-z]*)?$', self._buf[pos:])
+            word = tail.group(1)
+            if tail.group(0) and (tail.group(0).startswith(('<', '[<')) or tail.group(0) == '['
+                                  or (word and any(n.startswith(word) for n in (*self.names, 'call')))):
+                hold = pos + tail.start()
+        say(hold)
+        self._buf = self._buf[hold:]
+        return out
+
+
+class LocalLlm(OpenAiLlm):
+    """A brain the app downloaded and runs itself (local_models.py), on
+    llama.cpp's llama-server."""
+    id = 'local'
+    label = 'This computer'
+    kind_label = 'This computer'
+    description = ('A small model the app runs on your graphics card. Free and private, and much simpler '
+                   'than Grok: expect shorter memory for detail and more slips with tools.')
+    fields = (
+        Field('model', 'Model', 'select', local_models.default_model('llm'),
+              options=functools.partial(local_models.model_options, 'llm'),
+              help='Download one under Connections → This computer, or add your own there.'),
+        Field('device', 'Runs on', 'select', '',
+              options=(('', 'Automatic'), ('gpu', 'Graphics card'), ('cpu', 'Processor')),
+              help='Automatic puts as much of the model on the graphics card as its free memory holds. '
+                   'On the processor a first reply can take minutes.'),
+        Field('conversational', 'Short spoken replies', 'bool', True,
+              help='The model\'s own switch for conversation: shorter answers without formatting. Turn it '
+                   'off for roleplay, for longer scenes with more description. Nemotron Bolt has it; '
+                   'other models ignore it.'),
+        Field('context', 'Context length (tokens)', 'number', local_models.CONTEXT,
+              help='How much the model holds at once: the companion\'s prompt, the conversation and the '
+                   'reply. Lower it when a big model is slow, since a longer one takes more of the graphics '
+                   'card\'s memory. A model made for less gets what it was made for.'),
+        # Three quarters of the context, the most settle() allows.
+        *conversation_fields(local_models.CONTEXT * 3 // 4, 1500, 3000),
+        TOOLS_FIELD,
+    )
+    # Written chat has room for a longer answer.
+    text_defaults = {'conversational': False}
+
+    def __init__(self, settings, config):
+        model = local_models.get(settings.get('model')) or {}
+        # Thinking first would hold back every spoken reply.
+        template = {'enable_thinking': False}
+        if model.get('conversational'):
+            template['conversational_mode'] = bool(settings.get('conversational'))
+        super().__init__({**settings, 'api': 'chat'}, config)
+        self._body = {**model.get('sampling', {}), 'chat_template_kwargs': template}
+        self._warmed = None
+
+    @classmethod
+    def settle(cls, settings):
+        """The context the model will really get, and a 'Summarise at' under
+        it: a request longer than the context is refused. The quarter left
+        is for the reply and the message that crosses the line. It sees
+        pictures once its vision part is downloaded."""
+        model = local_models.get(settings.get('model')) or {}
+        context = min(settings.get('context') or local_models.CONTEXT, model.get('context') or local_models.CONTEXT)
+        most = context * 3 // 4
+        return {**settings, 'context': context, 'compact_at': min(settings.get('compact_at') or most, most),
+                'vision': local_models.vision_file(settings.get('model')) is not None}
+
+    @classmethod
+    def not_ready(cls, settings):
+        return local_models.not_ready('llm', settings.get('model'))
+
+    async def warm(self, *, instructions, tools):
+        """Have the model read the companion's prompt now: the server keeps
+        what it read, and the first reply starts from there."""
+        key = hashlib.sha256((instructions + json.dumps(tools, sort_keys=True)).encode()).digest()
+        if key == self._warmed:
+            return
+        self._warmed = key
+        async with contextlib.aclosing(self.stream(
+                instructions=instructions, items=[], tools=tools, conversation_key='warm-up',
+                max_tokens=1)) as events:
+            async for _ in events:
+                pass
+
+    async def stream(self, *, instructions, items, tools, conversation_key, max_tokens=None):
+        variant = (self.get('device') or '', self.get('context'))
+        async with contextlib.AsyncExitStack() as stack:
+            try:
+                base = await stack.enter_async_context(local_models.using_async(self.get('model'), variant))
+            except UserError as e:
+                raise LlmError(str(e)) from e
+            self.settings['base_url'] = base
+            self.settings['extra_body'] = json.dumps(
+                {**self._body, 'max_tokens': max_tokens} if max_tokens else self._body)
+            offered = [] if self.get('tools') == 'none' else [
+                t['name'] for t in tools or [] if t.get('type') == 'function']
+            written = _WrittenCalls(offered)
+
+            def events(found):
+                for ev in found:
+                    yield ev if ev[0] == 'text' else ('tool_call', f'call_{uuid.uuid4().hex[:24]}', ev[1], ev[2])
+
+            stream = await stack.enter_async_context(contextlib.aclosing(super().stream(
+                instructions=instructions, items=items, tools=tools, conversation_key=conversation_key)))
+            async for ev in stream:
+                if ev[0] == 'text':
+                    for out in events(written.feed(ev[1])):
+                        yield out
+                else:
+                    if ev[0] == 'tool_call':   # these come last: what is held is said first
+                        for out in events(written.flush()):
+                            yield out
+                    yield ev
+            for out in events(written.flush()):
+                yield out
 
 
 class OpenAiCloudLlm(OpenAiLlm):
@@ -1714,4 +1925,4 @@ class GeminiLlm(LlmEngine):
         await self._http.aclose()
 
 
-ENGINES = [XaiLlm, OpenAiLlm, OpenAiCloudLlm, AnthropicLlm, GeminiLlm]
+ENGINES = [XaiLlm, LocalLlm, OpenAiLlm, OpenAiCloudLlm, AnthropicLlm, GeminiLlm]

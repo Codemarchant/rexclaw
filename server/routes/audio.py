@@ -101,9 +101,9 @@ def _speaker_for(con, config, voice):
         if setup is None:
             raise UserError('That voice setup no longer exists. Pick another voice.')
         tts = setup.stages['tts']
-        engine_voice = own.strip() or tts[1].get('voice') or ''
+        engine_voice = tts[0].voice_for(tts[1], 'eve', own.strip())
         if setup.tts_connection == voice_setups.XAI:
-            return engine_voice or 'eve', None
+            return engine_voice, None
         if tts[0].needs_voice and not engine_voice:
             raise UserError(f'"{setup.name}" has no default {tts[0].label} voice: type one in the field '
                             f'beside the voice picker, or set the setup\'s default voice in Settings → '

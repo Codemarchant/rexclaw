@@ -1,6 +1,10 @@
 import React, { useId, useState } from "react";
 import { rpc } from "../lib/rpc";
 import { _t } from "../lib/i18n";
+import { notification } from "../lib/notification";
+import LocalModelsSettings from "./LocalModelsSettings.jsx";
+import VoiceSamplesDialog from "./VoiceSamplesDialog.jsx";
+import { testLine } from "../lib/sample_lines";
 
 // Stage order and headings. Engines, connection kinds and every field come
 // from the server (server/pipeline/engines.py catalog) — an extension's
@@ -89,6 +93,14 @@ const hostedTools = (engine, connection, stage) => {
     return host === "api.openai.com" && stage.api !== "chat" ? ["web_search", "code_interpreter", "mcp"] : [];
 };
 
+// The voice field as a list, for an engine that knows its model's voices
+// (TtsEngine.voices). Empty leaves it to the engine (TtsEngine.voice_for).
+const withVoices = (field, engine, stage) => {
+    const voices = field.key === "voice" && engine?.voices?.[stage.model];
+    if (!voices?.length) return field;
+    return { ...field, kind: "select", options: [["", _t("Automatic")], ...voices], samples: voices };
+};
+
 let tempId = 0;
 const newId = () => `new:${Date.now()}:${++tempId}`;
 const isSaved = (id) => typeof id === "number";
@@ -104,14 +116,24 @@ const defaultsOf = (fields) => Object.fromEntries((fields || []).map((f) => [f.k
  *  holds true (saved), a typed string (replace) or null (remove); the
  *  server keeps a saved key unless it gets one of the last two. New rows
  *  carry a temporary 'new:…' id the server swaps for a real one. */
-export default function VoiceSetupsSettings({ connections, setups, defaultSetup, catalog, smartTurnAvailable,
+export default function VoiceSetupsSettings({ connections, setups, defaultSetup, catalog: loadedCatalog, smartTurnAvailable,
                                               dirty, onChange }) {
     const [tests, setTests] = useState({});
     // Rows start folded so the page stays short; a row you add opens. Keys
     // are "c:<id>" / "s:<id>" — connection and setup ids share numbers.
     const [open, setOpen] = useState(() => new Set());
+    // Read again while the page is open (it stays open behind the other
+    // tabs): models and voices the user added.
+    const [freshCatalog, setFreshCatalog] = useState(null);
+    const catalog = freshCatalog || loadedCatalog;
     if (!connections || !setups || !catalog) return null;
 
+    const openSetup = async (s) => {
+        toggle(`s:${s.id}`);
+        if (open.has(`s:${s.id}`) || !STAGES.some(([stage]) => s.stages[stage]?.connection === "local")) return;
+        try { setFreshCatalog((await rpc("/api/local_models/refresh", {})).catalog); }
+        catch (e) { notification.add(e.message, { type: "danger" }); }
+    };
     const toggle = (id) => setOpen((prev) => {
         const next = new Set(prev);
         if (!next.delete(id)) next.add(id);
@@ -156,13 +178,13 @@ export default function VoiceSetupsSettings({ connections, setups, defaultSetup,
         return { connection: connectionId, ...defaultsOf(engineFor(stage, conn ? conn.kind : "xai")?.fields),
                  ...presetFor(conn)?.defaults?.[stage] };
     }
-    const addSetup = () => {
+    const addSetup = (name, connection) => {
         const id = newId();
         setOpen((prev) => new Set(prev).add(`s:${id}`));
         change({
             setups: [...setups, {
-                id, name: _t("New voice setup"),
-                stages: { stt: stageFor("stt", "xai"), llm: stageFor("llm", "xai"), tts: stageFor("tts", "xai"),
+                id, name,
+                stages: { stt: stageFor("stt", connection), llm: stageFor("llm", connection), tts: stageFor("tts", connection),
                           turn: defaultsOf(catalog.turn) },
             }],
         });
@@ -181,6 +203,19 @@ export default function VoiceSetupsSettings({ connections, setups, defaultSetup,
             setTests((t) => ({ ...t, [id]: result }));
         } catch (e) {
             setTests((t) => ({ ...t, [id]: { error: e?.message || _t("The test failed.") } }));
+        }
+    };
+    // The voice stage alone, as it stands on the page: saved or not.
+    const testVoice = async (setup, voices) => {
+        setTests((t) => ({ ...t, [setup.id]: "voice" }));
+        try {
+            const result = await rpc("/api/voice/pipeline/test_voice", {
+                stage: setup.stages.tts || {},
+                text: testLine(voices, _t("Hi! This is how I sound. So, what are we doing today?")),
+            });
+            setTests((t) => ({ ...t, [setup.id]: { ...result, play: true } }));
+        } catch (e) {
+            setTests((t) => ({ ...t, [setup.id]: { error: e?.message || _t("The test failed.") } }));
         }
     };
 
@@ -208,7 +243,15 @@ export default function VoiceSetupsSettings({ connections, setups, defaultSetup,
                     + "shared by every setup.")}
             </p>
             <div className="rx_pipeline_list">
-                {connections.map((c) => c.builtin ? (
+                {connections.map((c) => c.id === "local" ? (
+                    <Fold key={c.id} title={_t(c.name)} builtin open={open.has("c:local")} onToggle={() => toggle("c:local")}
+                          summary={_t("Built in - models the app downloads and runs itself. After downloading, add a voice setup below.")}>
+                        <LocalModelsSettings
+                            onCatalog={setFreshCatalog}
+                            hasSetup={setups.some((s) => STAGES.every(([stage]) => s.stages[stage]?.connection === "local"))}
+                            onAddSetup={() => addSetup(_t("On this computer"), "local")} />
+                    </Fold>
+                ) : c.builtin ? (
                     <Fold key={c.id} title={c.name} summary={_t("Built in - uses the xAI API key above.")} />
                 ) : (
                     <Fold key={c.id} title={c.name} open={open.has(`c:${c.id}`)} onToggle={() => toggle(`c:${c.id}`)}
@@ -243,7 +286,7 @@ export default function VoiceSetupsSettings({ connections, setups, defaultSetup,
                     {/* "Other" is for servers without a preset; a single-provider
                         kind (OpenAI, Claude, Fish) already has its own entry. */}
                     {catalog.kinds.filter((k) => k.kind === "openai"
-                        || (k.kind !== "xai" && !PRESETS.some((p) => p.kind === k.kind))).map((k) => (
+                        || (!connections.some((c) => c.builtin && c.kind === k.kind) && !PRESETS.some((p) => p.kind === k.kind))).map((k) => (
                         <button key={k.kind} onClick={(ev) => { ev.currentTarget.closest("details").open = false; addConnection(_t(k.label), k.kind, ""); }}>
                             {_t("Other: %s", _t(k.label))}
                         </button>
@@ -262,15 +305,15 @@ export default function VoiceSetupsSettings({ connections, setups, defaultSetup,
                                smartTurnAvailable={smartTurnAvailable} engineFor={engineFor}
                                stageFor={stageFor} test={tests[s.id]} dirty={dirty}
                                isDefault={String(defaultSetup) === String(s.id)}
-                               open={open.has(`s:${s.id}`)} onToggle={() => toggle(`s:${s.id}`)}
+                               open={open.has(`s:${s.id}`)} onToggle={() => openSetup(s)}
                                onName={(name) => setSetup(s.id, { name })}
                                onStage={(stage, value) => setStage(s, stage, value)}
                                onStages={(patch) => setSetup(s.id, { stages: { ...s.stages, ...patch } })}
                                onRemove={() => removeSetup(s.id)}
-                               onTest={() => runTest(s.id)} />
+                               onTest={() => runTest(s.id)} onTestVoice={(voices) => testVoice(s, voices)} />
                 ))}
             </div>
-            <button className="btn btn-light" onClick={addSetup}>
+            <button className="btn btn-light" onClick={() => addSetup(_t("New voice setup"), "xai")}>
                 <i className="fa fa-plus" /> {_t("Add voice setup")}
             </button>
         </div>
@@ -278,7 +321,7 @@ export default function VoiceSetupsSettings({ connections, setups, defaultSetup,
 }
 
 function SetupCard({ setup, connections, catalog, smartTurnAvailable, engineFor, stageFor, test, dirty,
-                     isDefault, open, onToggle, onName, onStage, onStages, onRemove, onTest }) {
+                     isDefault, open, onToggle, onName, onStage, onStages, onRemove, onTest, onTestVoice }) {
     const connOf = (id) => connections.find((c) => String(c.id) === String(id));
     const kindOf = (id) => (id === "xai" ? "xai" : connOf(id)?.kind);
     const engines = Object.fromEntries(STAGES.map(([stage]) =>
@@ -289,6 +332,9 @@ function SetupCard({ setup, connections, catalog, smartTurnAvailable, engineFor,
     const rtEngine = rt ? engineFor("realtime", kindOf(rt.connection)) : null;
     const rtConnections = connections.filter((c) => engineFor("realtime", c.kind));
     const testable = isSaved(setup.id) && !dirty;
+    const testing = test === "busy" || test === "voice";
+    const voiceConnection = setup.stages.tts?.connection ?? "xai";
+    const voiceTestable = !!connOf(voiceConnection)?.builtin || isSaved(voiceConnection);
     // Folded summary: where each stage runs, plus the brain's model.
     const where = (stage) => connOf(setup.stages[stage]?.connection ?? "xai")?.name || "xAI";
     const model = setup.stages.llm?.model || engines.llm?.fields?.find((f) => f.key === "model")?.default;
@@ -373,8 +419,9 @@ function SetupCard({ setup, connections, catalog, smartTurnAvailable, engineFor,
                             </select>
                             {engine?.description && <p className="text-muted small">{_t(engine.description)}</p>}
                             {(engine?.fields || []).map((f) => (
-                                <EngineField key={f.key} field={f} value={st[f.key]}
-                                             onChange={(v) => onStage(stage, { ...st, [f.key]: v })} />
+                                <EngineField key={f.key} field={withVoices(f, engine, st)} value={st[f.key]}
+                                             onChange={(v) => onStage(stage, { ...st, [f.key]: v })}
+                                             sample={(voice) => ({ stage: { ...st, voice } })} />
                             ))}
                         </div>
                     );
@@ -428,7 +475,7 @@ function SetupCard({ setup, connections, catalog, smartTurnAvailable, engineFor,
                         ? _t("Turns end when the voice detector hears a pause and Smart Turn judges the thought finished.")
                         : _t("Turns end after a set silence (see Turn taking below).")}</li>}
                 {!brainTools.includes("web_search") ? (
-                    <li>{_t("Web search and X search run at the brain's provider (xAI, OpenAI's own API, Anthropic or Google), so companions don't have them with this brain. MCP connections work: this app connects to them itself.")}</li>
+                    <li>{_t("X search is Grok's own, so companions don't have it with this brain. Web search works: this app searches public search engines itself, free and without a key. MCP connections work too: this app connects to them itself.")}</li>
                 ) : !brainTools.includes("x_search") && (
                     <li>{_t("X search is Grok's own, so companions don't have it with this brain. Web search runs at its provider.")}</li>
                 )}
@@ -451,24 +498,33 @@ function SetupCard({ setup, connections, catalog, smartTurnAvailable, engineFor,
                 ))}
             </details>}
             <div className="rx_pipeline_actions">
-                <button className="btn btn-light" onClick={onTest} disabled={!testable || test === "busy"}
+                <button className="btn btn-light" onClick={onTest} disabled={!testable || testing}
                         title={!testable ? _t("Save your changes first - the test uses the saved settings.")
                             : rt ? _t("The brain answers once, and OpenAI issues a call key for the speech-to-speech model (checks the key and model name).")
                             : _t("Runs each engine once: the brain answers, the voice speaks a line, and the transcriber hears it back.")}>
                     <i className={`fa ${test === "busy" ? "fa-spinner fa-spin" : "fa-stethoscope"}`} /> {_t("Test")}
                 </button>
+                {!rt && (
+                    <button className="btn btn-light" onClick={() => onTestVoice(engines.tts?.voices?.[setup.stages.tts?.model])} disabled={!voiceTestable || testing}
+                            title={voiceTestable
+                                ? _t("Only the voice: it speaks a line with the settings as they are here, saved or not.")
+                                : _t("Save the voice's connection first.")}>
+                        <i className={`fa ${test === "voice" ? "fa-spinner fa-spin" : "fa-volume-up"}`} /> {_t("Test TTS")}
+                    </button>
+                )}
                 <button className="btn btn-light" onClick={onRemove}>
                     <i className="fa fa-trash-o" /> {_t("Remove")}
                 </button>
             </div>
-            {test && test !== "busy" && <TestResult result={test} />}
+            {test && !testing && <TestResult result={test} />}
         </Fold>
     );
 }
 
 /** One connection or setup row: a header that opens the full editor below
- *  it. Rows without children (the built-in ones) are plain headers. */
-function Fold({ title, badge, summary, open, onToggle, children }) {
+ *  it. Rows without children (xAI's) are plain headers. `builtin`: a row
+ *  that opens but can't be removed, marked with the same lock. */
+function Fold({ title, badge, summary, builtin, open, onToggle, children }) {
     const foldable = !!children;
     const onKeyDown = (ev) => {
         if (ev.key !== "Enter" && ev.key !== " ") return;
@@ -480,6 +536,7 @@ function Fold({ title, badge, summary, open, onToggle, children }) {
             <div className={`rx_pipeline_card_head${foldable ? " rx_pipeline_toggle" : ""}`}
                  {...(foldable ? { role: "button", tabIndex: 0, "aria-expanded": !!open, onClick: onToggle, onKeyDown } : {})}>
                 <i className={`fa fa-fw ${foldable ? (open ? "fa-chevron-down" : "fa-chevron-right") : "fa-lock"}`} />
+                {builtin && <i className="fa fa-fw fa-lock" title={_t("Built in - can't be removed")} />}
                 <b>{title}</b>
                 {badge && <span className="rx_pipeline_badge">{badge}</span>}
                 <span className="text-muted small rx_pipeline_summary">{summary}</span>
@@ -489,8 +546,9 @@ function Fold({ title, badge, summary, open, onToggle, children }) {
     );
 }
 
-function EngineField({ field, value, onChange }) {
+function EngineField({ field, value, onChange, sample }) {
     const id = useId();
+    const [samplesOpen, setSamplesOpen] = useState(false);
     const label = _t(field.label);
     const help = field.help ? _t(field.help) : undefined;
     if (field.kind === "bool") {
@@ -506,8 +564,26 @@ function EngineField({ field, value, onChange }) {
         input = (
             <select value={value ?? field.default} onChange={(ev) => onChange(ev.target.value)}>
                 {field.options.map(([v, l]) => <option key={v} value={v}>{_t(l)}</option>)}
+                {/* A model whose file is gone for now: still the one chosen. */}
+                {field.key === "model" && value && !field.options.some(([v]) => v === value) && (
+                    <option value={value}>{_t("%s (missing)", value.replace(/^own:/, ""))}</option>
+                )}
             </select>
         );
+        if (field.samples) {
+            input = (
+                <>
+                    {input}
+                    <button className="btn btn-light btn-sm" style={{ marginTop: "0.4rem" }} onClick={() => setSamplesOpen(true)}>
+                        <i className="fa fa-volume-up" /> {_t("Samples")}
+                    </button>
+                    {samplesOpen && (
+                        <VoiceSamplesDialog title={label} voices={field.samples} request={sample} selected={value}
+                                            onPick={onChange} onClose={() => setSamplesOpen(false)} />
+                    )}
+                </>
+            );
+        }
     } else if (field.kind === "secret") {
         const saved = value === true;
         input = (
@@ -574,7 +650,7 @@ function TestResult({ result }) {
                     </div>
                 );
             })}
-            {result.audio && <audio controls src={result.audio} />}
+            {result.audio && <audio controls autoPlay={!!result.play} src={result.audio} />}
         </div>
     );
 }

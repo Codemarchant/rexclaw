@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import call_music, decision_local, face_tracking, heartbeat, memory_vectors, parent_watch, plugins, venice_gen
+from . import call_music, decision_local, face_tracking, heartbeat, local_models, memory_vectors, parent_watch, plugins, venice_gen
 from .avatar_packs import USER_ASSETS_DIR, USER_PACKS_DIR, scan_packs
 from .db import ASSETS_DIR, FILES_DIR, connect, get_config, init_db
 from .errors import UserError
@@ -120,6 +120,7 @@ def shutdown():
     plugins.emit('shutdown')
     games.stop_listener()
     decision_local.stop()
+    local_models.stop_all()
 
 
 app.include_router(voice.router)

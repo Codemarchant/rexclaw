@@ -842,7 +842,7 @@ def link_voice_setup(con, ref):
     if not isinstance(ref, dict):
         return "", "", "", added
     described = ref.get("connections") if isinstance(ref.get("connections"), dict) else {}
-    linked = {voice_setups.XAI: voice_setups.XAI}
+    linked = {key: key for key in voice_setups.BUILTIN}
     for key, desc in described.items():
         found = _match_connection(con, desc)
         if found is not None:

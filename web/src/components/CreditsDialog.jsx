@@ -161,6 +161,10 @@ const CREDITS = [
             ["yt-dlp",
              "https://github.com/yt-dlp/yt-dlp",
              "Unlicense. Fetches songs from links."],
+            ["DDGS",
+             "https://github.com/deedy5/ddgs",
+             "MIT. Searches the web for companions whose brain has no web search of its own. "
+             + "The way it is built follows Hermes Agent (Nous Research, MIT)."],
             ["uv (Astral)",
              "https://github.com/astral-sh/uv",
              "MIT / Apache-2.0. Sets up the Voice Lab's own Python environment."],

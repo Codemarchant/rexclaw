@@ -2,6 +2,7 @@
 """Text-to-speech engines."""
 import asyncio
 import base64
+import functools
 import json
 import logging
 import struct
@@ -10,7 +11,7 @@ from urllib.parse import urlencode
 import httpx
 import numpy as np
 
-from .. import xai_oauth
+from .. import local_models, xai_oauth
 from .engines import (API_KEY, GEMINI_KEY, GEMINI_URL, OPENAI_CLOUD_KEY, OPENAI_CLOUD_URL, OPENAI_URL, SERVES,
                       Field, TtsEngine, gemini_error, json_field)
 
@@ -284,6 +285,85 @@ class OpenAiTts(TtsEngine):
                 body = (await resp.aread()).decode('utf-8', 'replace')
                 raise RuntimeError(f'speech failed ({resp.status_code}): {body[:300]}')
             async for samples, out_rate in _decode_stream(resp, fmt, int(self.get('sample_rate') or 24000)):
+                yield samples, out_rate
+
+    async def close(self):
+        await self._http.aclose()
+
+
+class LocalTts(TtsEngine):
+    """A voice model the app downloaded and runs itself (local_models.py):
+    audio.cpp's /audio/speech, streamed as raw PCM at the model's rate."""
+    id = 'local'
+    label = 'This computer'
+    description = 'A voice the app runs on your processor. Nothing is billed.'
+    voice_hint = 'Voice on this computer'
+    _own_rates = {}   # model key -> its sample rate, for the user's own models
+    fields = (
+        Field('model', 'Model', 'select', local_models.default_model('tts'),
+              options=functools.partial(local_models.model_options, 'tts'),
+              help='Download it under Connections → This computer first.'),
+        Field('voice', 'Default voice', 'text', '',
+              help='Used for companions without a voice of their own for this setup. Automatic gives Eve, '
+                   'Ara, Rex, Leo and Sal a voice each.'),
+    )
+
+    def __init__(self, settings, config):
+        super().__init__(settings, config)
+        # A big model of the user's own takes a while to load.
+        self._http = httpx.AsyncClient(timeout=httpx.Timeout(180, connect=10))
+        self._warmed = None
+
+    @classmethod
+    def not_ready(cls, settings):
+        return local_models.not_ready('tts', settings.get('model'))
+
+    @classmethod
+    def voices(cls):
+        return {key: local_models.voices(key) for key, _ in local_models.model_options('tts')}
+
+    @classmethod
+    def tag_guide(cls, settings):
+        # Fish's own models take their cues here too; the built-in ones have none.
+        family = (local_models.get(settings.get('model')) or {}).get('entry', {}).get('family')
+        return FISH_TAG_GUIDE if family in ('fish_audio', 'fish_drama3') else ''
+
+    @classmethod
+    def voice_for(cls, settings, companion_voice, pipeline_voice):
+        key = settings.get('model')
+        like = (local_models.get(key) or {}).get('like') or {}
+        return local_models.voice_or_default(key, pipeline_voice, settings.get('voice'), like.get(companion_voice))
+
+    async def warm(self, *, voice, speed, rate):
+        # Loads the model and the voice, which it then keeps.
+        if self._warmed == voice:
+            return
+        self._warmed = voice
+        async for _ in self.synthesize('Hello.', voice=voice, speed=speed, rate=rate):
+            pass
+
+    async def synthesize(self, text, *, voice, speed, rate):
+        key = self.get('model')
+        model = local_models.get(key) or {}
+        payload = {'model': key, 'input': text, 'response_format': 'pcm',
+                   **await asyncio.to_thread(local_models.voice_payload, key, voice)}
+        # Only a reply sent whole states its rate, so one of the user's own
+        # models streams from its second line on (the first is warm()'s).
+        known = model.get('rate') or self._own_rates.get(key)
+        if known and model['entry']['mode'] == 'streaming':
+            payload['stream_format'] = 'audio'
+        # `speed` itself isn't sent (ZONOS3 refuses any but 1): it scales the
+        # speaking rate of a model that has one.
+        if model.get('speaking_rate_bps'):
+            payload['options'] = {'speaking_rate_bps': model['speaking_rate_bps'] * (speed or 1.0)}
+        async with local_models.using_async(key) as base, \
+                self._http.stream('POST', base + '/audio/speech', json=payload) as resp:
+            if resp.status_code >= 400:
+                body = (await resp.aread()).decode('utf-8', 'replace')
+                raise RuntimeError(f'speech failed ({resp.status_code}): {body[:300]}')
+            if 'x-audio-sample-rate' in resp.headers:
+                known = self._own_rates[key] = int(resp.headers['x-audio-sample-rate'])
+            async for samples, out_rate in _decode_stream(resp, 'pcm', known):
                 yield samples, out_rate
 
     async def close(self):
@@ -647,4 +727,4 @@ class GeminiTts(TtsEngine):
         await self._http.aclose()
 
 
-ENGINES = [XaiTts, OpenAiTts, OpenAiCloudTts, FishTts, ElevenLabsTts, GeminiTts]
+ENGINES = [XaiTts, LocalTts, OpenAiTts, OpenAiCloudTts, FishTts, ElevenLabsTts, GeminiTts]

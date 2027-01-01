@@ -15,11 +15,11 @@ import zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 
-from fastapi import APIRouter, Body, Depends, File, Request, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from starlette.background import BackgroundTask
 
-from .. import avatar_packs, coach, decision_local, face_tracking, heartbeat, homework, idle_events, jev, local_gen, local_mcp, local_tools, look_tools, lore_tools, memory_tools, memory_vectors, minecraft_tools, openclaw_tools, portraits, reply_filter, seeds, store, text_to_vrma, tool_cooldowns, transfer, venice_gen, xai_client, xai_oauth
+from .. import avatar_packs, coach, decision_local, face_tracking, heartbeat, homework, idle_events, jev, local_gen, local_mcp, local_models, local_tools, look_tools, lore_tools, memory_tools, memory_vectors, minecraft_tools, openclaw_tools, portraits, reply_filter, seeds, store, text_to_vrma, tool_cooldowns, transfer, venice_gen, xai_client, xai_oauth
 from ..db import ASSETS_DIR, FILES_DIR, get_config, shipped_column_defaults, utcnow
 from ..pipeline import engines as pipeline_engines, setups as voice_setups, smart_turn
 from ..wake_models import WAKE_MODELS
@@ -547,6 +547,54 @@ def decision_local_install(payload: dict = Body(default={})):
 def decision_local_uninstall(payload: dict = Body(default={})):
     decision_local.uninstall(payload.get("model"))
     return decision_local.status()
+
+
+@router.post("/local_models/status")
+def local_models_status(payload: dict = Body(default={})):
+    return local_models.status()
+
+
+@router.post("/local_models/refresh")
+def local_models_refresh(payload: dict = Body(default={})):
+    """The status with the setups' pickers, for files added by hand: a
+    .gguf in own/, a recording in voices/."""
+    return {**local_models.status(), "catalog": pipeline_engines.catalog()}
+
+
+@router.post("/local_models/add_voice")
+def local_models_add_voice(file: UploadFile = File(...), name: str = Form("")):
+    with tempfile.NamedTemporaryFile(delete=False) as tmp:
+        shutil.copyfileobj(file.file, tmp)
+        path = tmp.name
+    try:
+        local_models.add_voice(path, name, file.filename or "")
+    finally:
+        os.unlink(path)
+    return local_models_refresh()
+
+
+@router.post("/local_models/remove_voice")
+def local_models_remove_voice(payload: dict = Body(default={})):
+    local_models.remove_voice(payload.get("name"))
+    return local_models_refresh()
+
+
+@router.post("/local_models/install")
+def local_models_install(payload: dict = Body(default={})):
+    local_models.start_install(payload.get("models") or [])
+    return local_models.status()
+
+
+@router.post("/local_models/cancel")
+def local_models_cancel(payload: dict = Body(default={})):
+    local_models.cancel_install()
+    return local_models.status()
+
+
+@router.post("/local_models/uninstall")
+def local_models_uninstall(payload: dict = Body(default={})):
+    local_models.uninstall(payload.get("model"))
+    return local_models.status()
 
 
 @router.post("/local_gen/inspect")

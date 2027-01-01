@@ -73,6 +73,27 @@ each project.
   **[Smart Turn](https://github.com/pipecat-ai/smart-turn)** (BSD 2-Clause,
   Daily), the bundled end-of-turn model, whose audio features are ported from
   Pipecat (portions Apache-2.0, Hugging Face Transformers).
+- **[DDGS](https://github.com/deedy5/ddgs)** (MIT): web search for brains
+  without their own, built the way
+  **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** (MIT) does it.
+- Built-in local models (optional downloads, not bundled), run by
+  **[audio.cpp](https://github.com/0xShug0/audio.cpp)** (Apache-2.0) and
+  **[llama.cpp](https://github.com/ggml-org/llama.cpp)** (MIT):
+  Cohere Transcribe 2.0 Nano, TinyASR, ZONOS3-Mini (Zyphra), Phonon 31M
+  (Gradium) and Gemma 4 (Google), all Apache-2.0, Nemotron 3.5 Bolt (NVIDIA,
+  OpenMDW-1.1), and **[Pocket TTS](https://github.com/kyutai-labs/pocket-tts)**
+  by Kyutai (CC-BY-4.0, converted for audio.cpp). The TinyASR file is a
+  community conversion published as GPL-3.0.
+- The ready-made voices for Pocket TTS and ZONOS3-Mini are recordings from
+  **[Kyutai's voice library](https://huggingface.co/kyutai/tts-voices)**:
+  volunteers of the
+  [Unmute Voice Donation Project](https://unmute.sh/voice-donation) (CC0), and
+  speakers of the
+  [CSTR VCTK Corpus](https://datashare.ed.ac.uk/handle/10283/3443), University
+  of Edinburgh (CC-BY-4.0), cleaned up by Kyutai. The names are ours.
+- The eight anime-style voices for ZONOS3-Mini were designed from written
+  descriptions with **[Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)**
+  (Apache-2.0); no real person's voice was used.
 - **[Vosk](https://alphacephei.com/vosk/)** (Apache-2.0): offline speech
   models for wake phrases.
 - **[MediaPipe](https://github.com/google-ai-edge/mediapipe)** (Apache-2.0): the on-device face and hand models behind camera awareness.

@@ -18,7 +18,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
-from . import xai_client, affection_tools, browser_tools, call_music, coach, companion_texting, delegate_tools, face_director, games, gesture_director, homework, idle_events, imagine_tools, jev, local_mcp, local_tools, look_tools, lore_tools, memory_tools, minecraft_tools, motion_library, neural_motion, openclaw_tools, plugins, reply_filter, song_tools, sound_effects, store, text_to_vrma, tool_cooldowns, turn_director, voicemail_tools, xai_oauth
+from . import xai_client, affection_tools, browser_tools, call_music, coach, companion_texting, delegate_tools, face_director, games, gesture_director, homework, idle_events, imagine_tools, jev, local_mcp, local_tools, look_tools, lore_tools, memory_tools, minecraft_tools, motion_library, neural_motion, openclaw_tools, plugins, reply_filter, search_tools, song_tools, sound_effects, store, text_to_vrma, tool_cooldowns, turn_director, voicemail_tools, xai_oauth
 from .db import FILES_DIR, get_config, utcnow, parse_dt
 from .errors import UserError, ValidationError
 from .pipeline import session as pipeline_session, setups as voice_setups
@@ -117,7 +117,7 @@ def preview_token_counts(con, agent_row, voice_prompt):
 def _preview_text_tools(con, agent_row):
     """The tools an ordinary text turn for this agent offers right now:
     user-origin session, browser attached."""
-    return _build_text_tools(
+    return search_tools.for_brain(_build_text_tools(
         con, agent_row,
         mcp_entries=store.mcp_entries_for(con, agent_row['id'], surface='text'),
         enable_web_search=bool(agent_row['enable_web_search']),
@@ -135,7 +135,7 @@ def _preview_text_tools(con, agent_row):
         enable_homework=bool(agent_row['enable_homework']),
         enable_browser_tools=True,
         plugin_origin='manual',
-    )
+    ), voice_setups.text_brain_for(con, agent_row))
 
 
 def preview_app_tools(con, agent_row):
@@ -426,8 +426,19 @@ def face_running(config):
     return bool(config['face_director']) and jev.ready(config)
 
 
+def _app_searches(con, agent, mode):
+    """True when this companion's brain on a 'voice' or 'text' session has no
+    web search of its own, so the app's tools do it (search_tools). Not on a
+    speech-to-speech call: that model searches through delegate_task."""
+    config = get_config(con)
+    if mode != 'voice':
+        return search_tools.needed(voice_setups.text_brain_for(con, agent, config))
+    setup = voice_setups.for_agent(con, agent, config)
+    return bool(setup and not setup.realtime and search_tools.needed(setup.stages['llm']))
+
+
 def _env_postamble(con, agent_row, mode='voice', stable=False, solo=True, face=False,
-                   speech_tags=True, tag_guide='', spoken_text=False):
+                   speech_tags=True, tag_guide='', spoken_text=False, app_search=None):
     """Dynamic context appended AFTER the agent's system prompt.
 
     Memory grows over time and benefits from recency bias - sitting
@@ -439,7 +450,9 @@ def _env_postamble(con, agent_row, mode='voice', stable=False, solo=True, face=F
     `speech_tags`: the call's voice renders Grok speech tags (False on a
     pipeline whose text-to-speech engine can't). `tag_guide`: that engine's
     own speech-tag section instead (setups.Setup.tag_guide). `spoken_text`: a pipeline
-    call, where a text model's reply is read out by a voice.
+    call, where a text model's reply is read out by a voice. `app_search`:
+    whether this turn offers the app's own web search, when the caller knows
+    (a delegated task and a heartbeat differ from the companion's chat).
     """
     sections = [_tool_use_section(agent_row, mode)]
     if mode == 'text':
@@ -516,6 +529,11 @@ def _env_postamble(con, agent_row, mode='voice', stable=False, solo=True, face=F
     # Same gate as the tool (its toggle, the Gateway answering).
     if openclaw_tools.offered(get_config(con), agent_row):
         sections.append(openclaw_tools.prompt_section())
+    # Same gate as the tools: search on, and a brain that can't by itself.
+    if app_search is None:
+        app_search = agent_row['enable_web_search'] and _app_searches(con, agent_row, mode)
+    if app_search:
+        sections.append(search_tools.prompt_section())
     # Gated like the tools: a call has them from the start (a game may
     # connect mid-call), a text turn only while a game is connected.
     if agent_row['enable_games'] and (mode == 'voice' or games.connected(agent_row['id'])):
@@ -1342,6 +1360,9 @@ def _voice_tools(con, agent, config, *, group_peers=None):
     # Only while the user's OpenClaw Gateway is answering.
     if openclaw_tools.offered(config, agent):
         native_function_tools.append(openclaw_tools.build_tool(config))
+    # A voice setup's brain without a web search of its own gets the app's.
+    if agent['enable_web_search'] and _app_searches(con, agent, 'voice'):
+        native_function_tools.extend(search_tools.TOOLS)
     # Same "only when actually usable" rule as local_task: the pair appears
     # only while the bot sidecar is connected to /ws/minecraft.
     if bool(agent['enable_minecraft']) and minecraft_tools.connected() and minecraft_tools.brain_ready(con):
@@ -1422,6 +1443,9 @@ def start_session(con, *, agent, resume_session=None, audio_sample_rate=24000,
             "(Settings → Models & providers, then this companion's Voice setup)." if setup is None else
             f'The voice setup "{setup.name}" uses xAI for a stage, and no xAI API key is '
             "set. Add one in Settings, or switch that stage to another connection.")
+    problem = setup.not_ready() if setup else ''
+    if problem:
+        raise UserError(problem)
     # A voice with no account-wide default (ElevenLabs) can't speak without one:
     # say where to set it rather than failing on every sentence of the call.
     if pipeline and setup.stages['tts'][0].needs_voice and not setup.voice_for(agent):
@@ -2885,6 +2909,7 @@ NATIVE_TOOL_NAMES_TEXT = (
     | {delegate_tools.DELEGATE_TOOL_NAME}
     | {local_tools.LOCAL_TASK_TOOL_NAME}
     | {openclaw_tools.OPENCLAW_TOOL_NAME}
+    | search_tools.SEARCH_TOOL_NAMES
     | {companion_texting.TEXT_COMPANION_TOOL_NAME}
     | {voicemail_tools.CREATE_VOICEMAIL_TOOL_NAME}
     | homework.HOMEWORK_TOOL_NAMES
@@ -3373,7 +3398,8 @@ def _brain_leg(con, config, session, agent, brain, instructions, tools):
     the message rows — the user's message, and every tool call and result
     this turn has persisted so far, included. Function tools, plus the
     hosted ones (web search, code execution, MCP servers) the brain's
-    provider runs itself (LlmEngine.hosted_for). A provider error becomes
+    provider runs itself (LlmEngine.hosted_for); a brain without a web search
+    gets the app's own (search_tools.for_brain). A provider error becomes
     a UserError, so the caller's MCP retry sees it."""
     from .pipeline.llm import LlmError
     # The prompt names no time (clock_at_end) so it stays byte-identical
@@ -3381,6 +3407,7 @@ def _brain_leg(con, config, session, agent, brain, instructions, tools):
     now = datetime.now().astimezone().strftime('%Y-%m-%d %H:%M:%S %Z (%z)')
     cls, settings = brain
     hosted = set(cls.hosted_for(settings))
+    tools = search_tools.for_brain(tools, brain)
     tools = [t for t in tools if t.get('type') == 'function' or t.get('type') in hosted]
     sandbox = any(t.get('type') == 'code_interpreter' for t in tools)
     items = _brain_text_items(con, session, brain, sandbox) + [
@@ -3867,16 +3894,16 @@ def _maybe_flag_summary_text(con, session):
 _AGENT_EFFORT = object()   # text_send_turn sentinel: use the agent's reasoning_effort
 
 
-def _text_instructions(con, config, agent, stable=False, clock_at_end=False):
+def _text_instructions(con, config, agent, stable=False, clock_at_end=False, app_search=None):
     """The system prompt a text turn sends when it opens a response chain.
     `stable=True` renders the change-detection variant: identical text with
     the volatile bits (clock, affection snapshot) masked. `clock_at_end`:
-    see _env_preamble."""
+    see _env_preamble. `app_search`: see _env_postamble."""
     return (
         _env_preamble(config, stable=stable, clock_at_end=clock_at_end)
         + _appearance_section(con, agent)
         + _render_prompt(agent)
-        + _env_postamble(con, agent, mode='text', stable=stable)
+        + _env_postamble(con, agent, mode='text', stable=stable, app_search=app_search)
     )
 
 
@@ -4128,7 +4155,9 @@ def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
         plugin_origin=None if minimal_tools else session['origin'],
     )
     tools += local_mcp_tools
-    instructions = _text_instructions(con, config, agent, clock_at_end=brain is not None)
+    instructions = _text_instructions(
+        con, config, agent, clock_at_end=brain is not None,
+        app_search=any(t.get('name') == search_tools.SEARCH_TOOL_NAME for t in search_tools.for_brain(tools, brain)))
     instructions_hash = _instructions_hash(con, config, agent)
 
     pending_outputs = []
@@ -4657,6 +4686,8 @@ def text_send_turn(con, *, session, user_text=None, attachment_file_ids=None,
                 result = local_tools.execute_local_task(con, session, args)
             elif name == openclaw_tools.OPENCLAW_TOOL_NAME:
                 result = openclaw_tools.execute_openclaw_task(con, session, args)
+            elif name in search_tools.SEARCH_TOOL_NAMES:
+                result = search_tools.execute_search_tool(con, session, name, args)
             elif name == voicemail_tools.CREATE_VOICEMAIL_TOOL_NAME:
                 result = voicemail_tools.execute_create_voicemail(con, session, agent, args)
             elif name in minecraft_tools.MINECRAFT_TOOL_NAMES:

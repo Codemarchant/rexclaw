@@ -45,10 +45,17 @@ class Field:
     label: str
     kind: str = 'text'        # text | url | secret | number | select | bool | json
     default: object = ''
-    options: tuple = ()       # select: ((value, label), ...)
+    options: tuple = ()       # select: ((value, label), ...), or a function returning them
     help: str = ''
     placeholder: str = ''
     scope: str = 'setup'      # setup | connection
+
+    def choices(self):
+        return self.options() if callable(self.options) else self.options
+
+    def public(self):
+        """As the Settings page draws it."""
+        return {**asdict(self), 'options': self.choices()}
 
 
 # Connection fields shared by every OpenAI-compatible engine, so one
@@ -150,6 +157,18 @@ class Engine:
     def get(self, key):
         return self.settings.get(key)
 
+    @classmethod
+    def settle(cls, settings):
+        """A setup's saved values as this engine will use them, for one whose
+        fields limit each other (llm.LocalLlm)."""
+        return settings
+
+    @classmethod
+    def not_ready(cls, settings):
+        """Why a call can't use this engine yet, in words for the user, or
+        '' (a model still to be downloaded: local_models.not_ready)."""
+        return ''
+
     async def close(self):
         """Release connections. Called once when the call leg ends."""
 
@@ -164,6 +183,10 @@ class SttEngine(Engine):
     """
     streaming = False
     model_name = ''
+
+    async def warm(self):
+        """Get ready for the first turn while the call is still
+        connecting. Optional."""
 
     async def transcribe(self, audio16k, *, keyterms=()):
         """Transcript of one utterance (float32 mono, 16 kHz)."""
@@ -262,6 +285,12 @@ class LlmEngine(Engine):
         super().__init__(settings, config)
         self.hosted_tools = self.hosted_for(settings)
 
+    async def warm(self, *, instructions, tools):
+        """Get ready for the first reply while the call is still
+        connecting: a local model loads and reads the companion's prompt,
+        which later requests then find already read. Optional; called again
+        when the prompt or the tools change."""
+
     def stream(self, *, instructions, items, tools, conversation_key):
         raise NotImplementedError
 
@@ -301,6 +330,13 @@ class TtsEngine(Engine):
         (Grok voice names mean nothing to other engines; xAI's overrides
         this to fall back to them.)"""
         return pipeline_voice or settings.get('voice') or ''
+
+    @classmethod
+    def voices(cls):
+        """{model: [(voice, label, tags)]} for an engine whose voices are known,
+        so the Settings page and the companion editor offer a list instead
+        of a text field. {} = type the voice's name."""
+        return {}
 
     async def warm(self, *, voice, speed, rate):
         """Get ready for the first reply (open connections) while the call
@@ -396,13 +432,14 @@ def catalog():
     """Everything the Settings page needs to draw connections and setups."""
     def describe(cls, stage):
         entry = {'kind': cls.id, 'label': cls.label, 'description': cls.description,
-                 'fields': [asdict(f) for f in setup_fields(cls)]}
+                 'fields': [f.public() for f in setup_fields(cls)]}
         if stage == 'stt':
             entry['streaming'] = cls.streaming
         if stage == 'tts':
             entry['speech_tags'] = cls.speech_tags
             entry['own_tags'] = bool(cls.tag_guide(with_defaults(setup_fields(cls), None)))
             entry['voice_hint'] = cls.voice_hint
+            entry['voices'] = cls.voices()
         if stage == REALTIME:
             entry['voice_hint'] = cls.voice_hint
         if stage == 'llm':
@@ -411,9 +448,9 @@ def catalog():
         return entry
     return {
         'kinds': [{'kind': k, 'label': v['label'], 'stages': v['stages'],
-                   'fields': [asdict(f) for f in v['fields']]} for k, v in kinds().items()],
+                   'fields': [f.public() for f in v['fields']]} for k, v in kinds().items()],
         'engines': {stage: [describe(cls, stage) for cls in engines(stage).values()] for stage in ALL_STAGES},
-        'turn': [asdict(f) for f in TURN_FIELDS],
+        'turn': [f.public() for f in TURN_FIELDS],
     }
 
 
@@ -437,6 +474,10 @@ def coerce(field, value):
         if text:
             json.loads(text)   # ValueError → the route turns it into a UserError
         return text
+    if field.kind == 'select' and callable(field.options):
+        # What is offered changes by itself (a model's file moved away for a
+        # moment): the choice stays, and not_ready() says what is wrong.
+        return str(value or '').strip() or field.default
     if field.kind == 'select' and field.options and value not in {v for v, _ in field.options}:
         return field.default
     return '' if value is None else str(value).strip()

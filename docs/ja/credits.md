@@ -71,6 +71,27 @@
   **[Smart Turn](https://github.com/pipecat-ai/smart-turn)**（BSD 2-Clause、
   Daily）。その音声特徴量のコードは Pipecat から移植（一部 Apache-2.0、
   Hugging Face Transformers）。
+- **[DDGS](https://github.com/deedy5/ddgs)**（MIT）：自前の検索を持たない頭脳
+  のためのウェブ検索。**[Hermes Agent](https://github.com/NousResearch/hermes-agent)**
+  （MIT）のやり方にならっています。
+- 内蔵ローカルモデル（オプションのダウンロード、同梱なし）。実行は
+  **[audio.cpp](https://github.com/0xShug0/audio.cpp)**（Apache-2.0）と
+  **[llama.cpp](https://github.com/ggml-org/llama.cpp)**（MIT）：
+  Cohere Transcribe 2.0 Nano、TinyASR、ZONOS3-Mini（Zyphra）、Phonon 31M
+  （Gradium）、Gemma 4（Google）はいずれも Apache-2.0、Nemotron 3.5 Bolt
+  （NVIDIA）は OpenMDW-1.1、Kyutai の
+  **[Pocket TTS](https://github.com/kyutai-labs/pocket-tts)** は CC-BY-4.0
+  （audio.cpp 用の変換版）です。TinyASR のファイルは GPL-3.0 で公開されている
+  コミュニティ変換版です。
+- Pocket TTS と ZONOS3-Mini の既製の声は
+  **[Kyutai の声のライブラリ](https://huggingface.co/kyutai/tts-voices)**
+  の録音です。[Unmute Voice Donation Project](https://unmute.sh/voice-donation)
+  のボランティアの声（CC0）と、エディンバラ大学の
+  [CSTR VCTK Corpus](https://datashare.ed.ac.uk/handle/10283/3443) の話者の声
+  （CC-BY-4.0）で、Kyutai がノイズを取り除いています。名前は独自に付けたものです。
+- ZONOS3-Mini 用のアニメ風の声 8 種は、文章の説明から
+  **[Qwen3-TTS](https://github.com/QwenLM/Qwen3-TTS)**（Apache-2.0）で
+  作ったもので、実在の人物の声は使っていません。
 - **[Vosk](https://alphacephei.com/vosk/)**（Apache-2.0）：ウェイクフレーズ
   用のオフライン音声モデル。
 - **[MediaPipe](https://github.com/google-ai-edge/mediapipe)**（Apache-2.0）：カメラ認識を支える端末内の顔・手モデル。

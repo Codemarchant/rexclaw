@@ -63,6 +63,9 @@ const NATIVE_TOOL_NAMES = new Set([
     // The user's OpenClaw agent, asked over its Gateway by the server. Same
     // slow server-side shape again.
     "openclaw_task",
+    // Web search for a brain whose provider has none (server/search_tools.py).
+    "search_web",
+    "read_web_page",
     // Minecraft bot: the server relays directives to the game sidecar over
     // its WebSocket. Fast — the bot acks immediately and works async;
     // progress comes back through the voice service's event pump.
@@ -121,6 +124,11 @@ const POINT_HOLD_MS = 5000;
 // How many of the user's turns a repeated set_emotion counts as a run rather
 // than a new moment (see _setEmotion). A judgment call, not a measured rate.
 const EMOTION_REPEAT_TURNS = 10;
+
+// play_sound_effect: this many sounds, of any kind, within this many of the
+// user's turns is a run (see _playSoundEffect). Judgment calls too.
+const SOUND_EFFECT_RUN = 3;
+const SOUND_EFFECT_RUN_TURNS = 5;
 
 export class ToolDispatcher {
     constructor({ avatarApi, avatarRenderer, sendWs, conversationState, sessionId, callManager, faceDirector = false, nativeTools = [], cooldownTools = [] }) {
@@ -449,12 +457,7 @@ export class ToolDispatcher {
             case "play_sound_effect":
                 // Timed against this companion's own queued speech, or
                 // played over it (models/sound_effects.js).
-                return soundEffects.runTool(args || {}, {
-                    agentId: this.conversationState?.agentId,
-                    lookahead: () => this.avatarApi?.audioLookahead?.() ?? 0,
-                    holdSpeech: this.avatarApi?.holdSpeechFor
-                        ? (seconds) => this.avatarApi.holdSpeechFor(seconds) : null,
-                });
+                return this._playSoundEffect(args || {});
             case "change_outfit":
                 return this._changeOutfit(args);
             case "take_selfie":
@@ -864,6 +867,28 @@ export class ToolDispatcher {
             notes.push("Set this emotion again only after the mood has moved to another one and come back - not to repeat the mood you're already in.");
         }
         if (notes.length) result.note = notes.join(" ");
+        return result;
+    }
+
+    async _playSoundEffect(args) {
+        const result = await soundEffects.runTool(args, {
+            agentId: this.conversationState?.agentId,
+            lookahead: () => this.avatarApi?.audioLookahead?.() ?? 0,
+            holdSpeech: this.avatarApi?.holdSpeechFor
+                ? (seconds) => this.avatarApi.holdSpeechFor(seconds) : null,
+        });
+        if (!result.ok) return result;
+        // Every sound plays; in a run of them, a note steers the next, as in
+        // _setEmotion. Any sound counts: a run is usually a different one
+        // each time.
+        const turn = this._userTurns || 0;
+        this._soundEffectTurns = [...(this._soundEffectTurns || []), turn]
+            .filter((t) => turn - t < SOUND_EFFECT_RUN_TURNS);
+        if (this._soundEffectTurns.length >= SOUND_EFFECT_RUN) {
+            result.note = [result.note,
+                "That's a few sound effects close together. They land better with a little space, "
+                + "so let the next one wait for a moment that suits it."].filter(Boolean).join(" ");
+        }
         return result;
     }
 
